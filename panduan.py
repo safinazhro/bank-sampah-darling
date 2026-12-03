@@ -19,6 +19,25 @@ def G(fungsi, siapa, siapkan, elemen, langkah, setelah, berhasil, kendala, catat
 # PANDUAN PENGURUS
 # =====================================================================
 PENGURUS = {
+    "Notifikasi": G(
+        "Menerima pemberitahuan aktivitas yang perlu diketahui Pengurus: pengajuan penarikan saldo dari nasabah, setoran yang disetujui nasabah, dan penjualan ke pengepul.",
+        "Pengurus. Setiap Pengurus mendapat notifikasinya sendiri-sendiri.",
+        ["Tidak ada yang perlu disiapkan. Notifikasi dibuat otomatis saat aktivitasnya berhasil tersimpan."],
+        [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping dan tombol Notifikasi di bagian atas halaman menampilkan angka jumlah notifikasi yang belum dibaca. Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
+         ("Pilihan Belum dibaca / Semua riwayat", "Belum dibaca hanya menampilkan yang baru. Semua riwayat menampilkan juga yang sudah dibaca, jadi aktivitas sebelumnya tetap bisa dilihat."),
+         ("Tandai Semua Dibaca", "Menandai seluruh notifikasi Anda sebagai sudah dibaca sekaligus."),
+         ("Kartu notifikasi", "Berisi ikon, judul, label tingkat kepentingan (Perlu tindakan, Informasi, atau Selesai), label Baru jika belum dibaca, ringkasan aktivitas, serta waktu kejadian. Yang terbaru ada paling atas."),
+         ("Buka halaman", "Membuka halaman yang berkaitan dengan aktivitas itu dan sekaligus menandai notifikasi sebagai dibaca."),
+         ("Tandai dibaca", "Menandai satu notifikasi sebagai dibaca tanpa membuka halamannya."),
+         ("Tampilkan lebih banyak", "Muncul jika notifikasi lebih dari 20, untuk memuat yang lebih lama.")],
+        ["Lihat angka di menu Notifikasi atau tombol Notifikasi di atas halaman. Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
+        ["Notifikasi berubah menjadi sudah dibaca dan angka pada menu berkurang.", "Notifikasi tetap tersimpan sehingga tidak hilang saat halaman dimuat ulang atau Anda berpindah halaman.", "Jumlah angka diperiksa otomatis setiap 15 detik, jadi notifikasi dari aktivitas pengguna lain akan muncul sendiri tanpa perlu muat ulang."],
+        ["Angka pada menu berkurang dan label Baru hilang dari kartu."],
+        [("Tidak ada notifikasi padahal ada aktivitas", "Notifikasi hanya dibuat setelah aktivitasnya berhasil tersimpan. Pastikan prosesnya sudah selesai dan tidak muncul pesan kesalahan."),
+         ("Tombol Buka halaman tidak ada", "Halaman tujuannya tidak tersedia untuk akun Anda. Cukup tandai dibaca."),
+         ("Notifikasi tentang setoran yang Anda input sendiri tidak muncul", "Memang tidak dibuat, karena Anda sudah mengetahuinya. Yang diberi tahu adalah nasabah yang bersangkutan.")],
+        "Jenis notifikasi Pengurus: Pengajuan penarikan saldo (Perlu tindakan, menuju Penarikan Saldo); Setoran disetujui nasabah (Selesai, menuju Kelola Setoran); Penjualan ke pengepul tercatat atau dibatalkan (menuju Penjualan Pengepul). Nasabah belum memiliki tombol menolak setoran di aplikasi, jadi hanya persetujuan yang diberitahukan."),
+
     "Beranda": G(
         "Menampilkan ringkasan kas dan aktivitas Bank Sampah untuk bulan berjalan. Halaman ini diberi judul Ringkasan Dashboard.",
         "Pengurus.",
@@ -281,6 +300,24 @@ PENGURUS = {
 # PANDUAN NASABAH
 # =====================================================================
 NASABAH = {
+    "Notifikasi": G(
+        "Menerima pemberitahuan tentang akun dan transaksi Anda sendiri: setoran baru yang perlu diperiksa, perubahan saldo, dan perkembangan pengajuan penarikan.",
+        "Nasabah. Anda hanya menerima notifikasi milik Anda sendiri.",
+        ["Tidak ada yang perlu disiapkan. Notifikasi dibuat otomatis saat aktivitasnya berhasil tersimpan."],
+        [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping dan tombol Notifikasi di bagian atas halaman menampilkan angka jumlah notifikasi yang belum dibaca. Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
+         ("Pilihan Belum dibaca / Semua riwayat", "Belum dibaca hanya menampilkan yang baru. Semua riwayat menampilkan juga yang sudah dibaca, jadi aktivitas sebelumnya tetap bisa dilihat."),
+         ("Tandai Semua Dibaca", "Menandai seluruh notifikasi Anda sebagai sudah dibaca sekaligus."),
+         ("Kartu notifikasi", "Berisi ikon, judul, label tingkat kepentingan (Perlu tindakan, Informasi, atau Selesai), label Baru jika belum dibaca, ringkasan aktivitas, serta waktu kejadian. Yang terbaru ada paling atas."),
+         ("Buka halaman", "Membuka halaman yang berkaitan dengan aktivitas itu dan sekaligus menandai notifikasi sebagai dibaca."),
+         ("Tandai dibaca", "Menandai satu notifikasi sebagai dibaca tanpa membuka halamannya."),
+         ("Tampilkan lebih banyak", "Muncul jika notifikasi lebih dari 20, untuk memuat yang lebih lama.")],
+        ["Lihat angka di menu Notifikasi atau tombol Notifikasi di atas halaman. Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
+        ["Notifikasi berubah menjadi sudah dibaca dan angka pada menu berkurang.", "Notifikasi tetap tersimpan sehingga tidak hilang saat halaman dimuat ulang atau Anda berpindah halaman.", "Jumlah angka diperiksa otomatis setiap 15 detik, jadi notifikasi dari aktivitas pengguna lain akan muncul sendiri tanpa perlu muat ulang."],
+        ["Angka pada menu berkurang dan label Baru hilang dari kartu."],
+        [("Tidak ada notifikasi padahal Pengurus sudah mencatat setoran", "Muat ulang halaman atau tunggu beberapa detik. Notifikasi baru muncul otomatis. Hubungi Pengurus jika tetap tidak ada."),
+         ("Notifikasi setoran perlu diperiksa", "Klik Buka halaman untuk menuju Persetujuan Setoran, cocokkan dengan hasil timbangan, lalu setujui.")],
+        "Notifikasi Nasabah: Setoran baru perlu diperiksa (Perlu tindakan); Setoran dicatat dan disetujui, Penarikan selesai (Selesai); Saldo diperbarui, Pengajuan penarikan terkirim atau disetujui atau ditolak, Setoran diubah atau dibatalkan (Informasi). Saat penarikan siap diambil, notifikasi Perlu tindakan memuat jadwal pengambilan."),
+
     "Beranda": G(
         "Menampilkan saldo tabungan dan ringkasan aktivitas Anda.",
         "Nasabah.",
@@ -382,6 +419,24 @@ NASABAH = {
 # PANDUAN PENGEPUL (tanpa harga beli nasabah, saldo, atau kas)
 # =====================================================================
 PENGEPUL = {
+    "Notifikasi": G(
+        "Menerima pemberitahuan tentang penjualan yang dicatat atas nama Anda dan perubahan perkiraan stok sampah.",
+        "Pengepul. Anda hanya menerima notifikasi yang berkaitan dengan hak akses Pengepul.",
+        ["Tidak ada yang perlu disiapkan. Notifikasi dibuat otomatis saat aktivitasnya berhasil tersimpan."],
+        [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping dan tombol Notifikasi di bagian atas halaman menampilkan angka jumlah notifikasi yang belum dibaca. Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
+         ("Pilihan Belum dibaca / Semua riwayat", "Belum dibaca hanya menampilkan yang baru. Semua riwayat menampilkan juga yang sudah dibaca, jadi aktivitas sebelumnya tetap bisa dilihat."),
+         ("Tandai Semua Dibaca", "Menandai seluruh notifikasi Anda sebagai sudah dibaca sekaligus."),
+         ("Kartu notifikasi", "Berisi ikon, judul, label tingkat kepentingan (Perlu tindakan, Informasi, atau Selesai), label Baru jika belum dibaca, ringkasan aktivitas, serta waktu kejadian. Yang terbaru ada paling atas."),
+         ("Buka halaman", "Membuka halaman yang berkaitan dengan aktivitas itu dan sekaligus menandai notifikasi sebagai dibaca."),
+         ("Tandai dibaca", "Menandai satu notifikasi sebagai dibaca tanpa membuka halamannya."),
+         ("Tampilkan lebih banyak", "Muncul jika notifikasi lebih dari 20, untuk memuat yang lebih lama.")],
+        ["Lihat angka di menu Notifikasi atau tombol Notifikasi di atas halaman. Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
+        ["Notifikasi berubah menjadi sudah dibaca dan angka pada menu berkurang.", "Notifikasi tetap tersimpan sehingga tidak hilang saat halaman dimuat ulang atau Anda berpindah halaman.", "Jumlah angka diperiksa otomatis setiap 15 detik, jadi notifikasi dari aktivitas pengguna lain akan muncul sendiri tanpa perlu muat ulang."],
+        ["Angka pada menu berkurang dan label Baru hilang dari kartu."],
+        [("Tidak ada notifikasi padahal sudah mengangkut sampah", "Penjualan dicatat oleh Pengurus. Notifikasi muncul setelah Pengurus menyimpannya."),
+         ("Ada notifikasi penjualan dibatalkan", "Pengurus membatalkan catatan itu karena koreksi. Hubungi Pengurus untuk keterangan.")],
+        "Notifikasi Pengepul: Penjualan tercatat (Selesai, menuju Riwayat Penjualan); Penjualan dibatalkan dan Stok sampah berubah (Informasi, menuju Riwayat Penjualan atau Perkiraan Stok). Notifikasi tidak memuat informasi internal Pengurus."),
+
     "Beranda": G(
         "Menampilkan ringkasan stok sampah yang tersedia untuk diangkut.",
         "Pengepul.",
@@ -439,6 +494,21 @@ PENGEPUL = {
         [("Ingin panduan halaman lain", "Buka menu Panduan Penggunaan dan pilih halamannya.")]),
 }
 
+
+
+def _notif_setelah_beranda(d):
+    """Urutkan agar halaman Notifikasi tepat di bawah Beranda, seperti urutan menu di aplikasi."""
+    hasil = {}
+    for k, v in d.items():
+        if k == "Notifikasi":
+            continue
+        hasil[k] = v
+        if k == "Beranda":
+            hasil["Notifikasi"] = d["Notifikasi"]
+    return hasil
+
+
+PENGURUS, NASABAH, PENGEPUL = (_notif_setelah_beranda(x) for x in (PENGURUS, NASABAH, PENGEPUL))
 PANDUAN = {"Pengurus": PENGURUS, "Nasabah": NASABAH, "Pengepul": PENGEPUL}
 
 # judul tampilan untuk halaman yang namanya di menu berbeda dengan judul halaman
@@ -457,6 +527,9 @@ MULAI_CEPAT = [
     ("Meminta bantuan", ["Klik Panduan Halaman Ini di bagian atas halaman untuk penjelasan halaman yang sedang dibuka.",
                          "Buka menu Panduan Penggunaan di panel menu untuk tutorial lengkap seluruh halaman.",
                          "Menu Panduan Penggunaan juga bisa dibuka lewat tombol di halaman Profil Saya (Nasabah dan Pengepul) atau Pengaturan (Pengurus)."]),
+    ("Notifikasi", ["Menu Notifikasi (di bawah Beranda) dan tombol Notifikasi di atas halaman menampilkan angka jumlah yang belum dibaca.",
+                    "Klik salah satunya untuk membaca pemberitahuan, lalu klik Buka halaman untuk langsung menuju halaman yang berkaitan.",
+                    "Gunakan Tandai Semua Dibaca untuk membersihkan angka. Riwayat tetap bisa dilihat lewat pilihan Semua riwayat."]),
     ("Lupa kata sandi", ["Minta Pengurus membuatkan kata sandi sementara yang baru lewat menu Data Pengguna."]),
 ]
 
@@ -486,7 +559,10 @@ DEMO = [
     ("8. Melihat dashboard dan laporan", ["Tampilan Pengurus, menu Beranda: lihat kartu kas dan grafik yang ikut berubah setelah simulasi.",
                                            "Tampilan Pengurus, menu Laporan: pilih jenis laporan dan periode, lalu coba Unduh CSV.",
                                            "Berkas CSV yang terunduh berisi data simulasi."]),
-    ("9. Tentang data simulasi", ["Semua nama, saldo, dan transaksi di Mode Demo adalah data fiktif yang dibuat khusus untuk percobaan.",
+    ("9. Mencoba notifikasi", ["Lonceng Notifikasi sudah berisi beberapa contoh. Aktivitas yang Anda coba di langkah 4 sampai 7 juga menghasilkan notifikasi sungguhan di Mode Demo.",
+                               "Contoh: setelah Pengurus mengirim setoran ke nasabah, pindah ke tampilan Nasabah. Angka pada Notifikasi bertambah dan ada notifikasi Setoran baru perlu diperiksa.",
+                               "Klik Buka halaman untuk menuju Persetujuan Setoran, atau Tandai Semua Dibaca untuk membersihkan angka."]),
+    ("10. Tentang data simulasi", ["Semua nama, saldo, dan transaksi di Mode Demo adalah data fiktif yang dibuat khusus untuk percobaan.",
                                   "Data hanya ada di sesi Anda dan terpisah dari data asli. Apa pun yang Anda lakukan tidak mengubah saldo, stok, riwayat, atau data pengguna yang sebenarnya.",
                                   "Klik Atur ulang data demo untuk mengembalikan data simulasi ke kondisi awal. Data demo juga kembali awal setiap kali Anda masuk sebagai Demo.",
                                   "Untuk keluar dari Mode Demo, klik Keluar di menu samping."]),

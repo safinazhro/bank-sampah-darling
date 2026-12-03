@@ -104,4 +104,25 @@ def bangun(db_awal, hari_ini, sekarang, token):
     # --- pengeluaran operasional ---
     for hari, kat, ket, jml in [(18, "Bensin", "Antar sampah ke pengepul", 25000), (5, "Perlengkapan", "Karung dan timbangan", 40000), (0, "Bensin", "Keliling jemput sampah", 20000)]:
         D["exp"].append(dict(id=nid(), tgl=tgl(hari), kategori=kat, deskripsi=ket, jumlah=jml, oleh=pengurus))
+
+    # --- notifikasi contoh (agar lonceng tidak kosong di Mode Demo; notifikasi berikutnya dibuat otomatis oleh aplikasi) ---
+    D["notif"], D["notif_seq"] = [], 0
+
+    def notif(to, jenis, ikon, judul, isi, tujuan, hari, jam, baca):
+        D["notif_seq"] += 1
+        D["notif"].append(dict(id=D["notif_seq"], to=to, jenis=jenis, ikon=ikon, judul=judul, isi=isi, tujuan=tujuan,
+                               waktu=f"{tgl(hari)} {jam}", baca=baca, kunci=f"contoh:{D['notif_seq']}"))
+
+    def rp(n): return "Rp" + f"{int(round(n)):,}".replace(",", ".")
+    def tot(items): return sum(x["jml"] * x["harga"] for x in items)
+    pg = DEMO_USERS["Pengepul"][0]
+    saldo_nd = sum(tot(d["items"]) for d in D["dep"] if d["email"] == nd[0] and d["status"] == "Disetujui" and d["metode"] == "Tabung") - sum(w["jumlah"] for w in D["wd"] if w["email"] == nd[0])
+    tabung_terakhir = next(tot(d["items"]) for d in reversed(D["dep"]) if d["email"] == nd[0] and d["status"] == "Disetujui" and d["metode"] == "Tabung")
+    menunggu = next(d for d in D["dep"] if d["email"] == nd[0] and d["status"] == "Menunggu")
+    notif(pg, "selesai", "local_shipping", "Penjualan tercatat", f"Penjualan #{sid} dicatat atas nama Anda, total {rp(tot(D['sales'][0]['items']))}.", "Riwayat Penjualan", 20, "10:15", True)
+    notif(nd[0], "info", "account_balance_wallet", "Saldo diperbarui", f"Saldo Anda bertambah {rp(tabung_terakhir)}. Saldo sekarang {rp(saldo_nd)}.", "Saldo Saya", 2, "11:20", True)
+    notif(DEMO_USERS["Pengurus"][0], "selesai", "task_alt", "Setoran disetujui nasabah", f"Nasabah Demo menyetujui setoran senilai {rp(tabung_terakhir)} (Tabung).", "Kelola Setoran", 2, "11:20", True)
+    notif(pg, "info", "inventory_2", "Stok sampah berubah", "Perubahan stok: Aki +2 kg, Kaleng +4,5 kg.", "Perkiraan Stok", 2, "11:20", False)
+    notif(nd[0], "tindakan", "task_alt", "Setoran baru perlu diperiksa", f"Pengurus mencatat setoran #{menunggu['id']} senilai {rp(tot(menunggu['items']))} (Tabung). Periksa rinciannya dan setujui jika sudah sesuai timbangan.", "Persetujuan Setoran", 1, "15:40", False)
+    notif(DEMO_USERS["Pengurus"][0], "tindakan", "payments", "Pengajuan penarikan saldo", f"Budi Contoh mengajukan penarikan {rp(D['wr'][0]['jumlah'])}.", "Penarikan Saldo", 0, "08:30", False)
     return D

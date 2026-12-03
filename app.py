@@ -1657,22 +1657,27 @@ def dialog_panduan(peran, halaman):
 
 
 def bar_atas():
-    """Di atas setiap halaman: tombol Panduan Halaman Ini, dan (Mode Demo) pita penanda serta pengalih peran."""
+    """Di atas setiap halaman: lonceng Notifikasi, tombol Panduan Halaman Ini, dan (Mode Demo) pita penanda serta pengalih peran."""
     peran, hal = CU["peran"], S.page
+    label_notif = f"Notifikasi ({NOTIF_BELUM})" if NOTIF_BELUM else "Notifikasi"
+    ikon_notif = ":material/notifications_active:" if NOTIF_BELUM else ":material/notifications:"
     if MODE_DEMO:
         st.markdown('<div class="demo demo-bar"><b>MODE DEMO</b><span>Anda mencoba aplikasi dengan data simulasi. Semua aktivitas hanya berlaku di sesi ini dan tidak mengubah data asli.</span></div>', unsafe_allow_html=True)
         S["demo_peran"] = peran
         with st.container(key="barx"):
-            a, b, c = st.columns([5, 3, 3])
+            a, b, n, c = st.columns([5, 3, 3, 3])
             with a:
                 st.markdown('<div class="lgt">Lihat tampilan sebagai</div>', unsafe_allow_html=True)
                 st.segmented_control("Lihat tampilan sebagai", list(DEMO_USERS), key="demo_peran", on_change=ganti_peran_demo, label_visibility="collapsed")
             b.button("Atur ulang data demo", icon=":material/restart_alt:", key="demo_reset", on_click=atur_ulang_demo, width="stretch")
+            n.button(label_notif, icon=ikon_notif, key="bel_notif", type="primary" if NOTIF_BELUM else "secondary", on_click=go, args=("Notifikasi",), width="stretch")
             buka = c.button("Panduan Halaman Ini", icon=":material/help:", key="pnd_hal", width="stretch")
     else:
         with st.container(key="barx"):
-            _, c = st.columns([5, 3])
+            _, n, c = st.columns([4, 3, 3])
+            n.button(label_notif, icon=ikon_notif, key="bel_notif", type="primary" if NOTIF_BELUM else "secondary", on_click=go, args=("Notifikasi",), width="stretch")
             buka = c.button("Panduan Halaman Ini", icon=":material/help:", key="pnd_hal", width="stretch")
+    pantau_notif()
     if buka:
         dialog_panduan(peran, hal)
 
@@ -1712,6 +1717,259 @@ def pg_panduan():
                             pnd.sajikan(st, g)
 
 
+# ======================================================================
+# PENAMBAHAN: Sistem Notifikasi Aktivitas
+# Cara kerja: pengamat (amati_aktivitas) membandingkan keadaan data sekarang dengan keadaan
+# yang tersimpan sebelumnya (D["notif_state"]), lalu membuat notifikasi dari selisihnya.
+# Karena hanya melihat hasil akhir yang sudah tersimpan di data, notifikasi tidak pernah dibuat
+# untuk proses yang gagal, dan satu kejadian tidak bisa menghasilkan notifikasi dua kali.
+# Penyimpanan: D["notif"] (daftar), D["notif_state"], D["notif_seq"] di snapshot yang sama dengan
+# data lain (Postgres/SQLite). Hanya menambah kunci baru, struktur lama tidak berubah.
+# ======================================================================
+NTF_MAKS_PER_AKUN = 300
+NTF_JENIS = {"tindakan": ("Perlu tindakan", "p-w"), "info": ("Informasi", "p-x"), "selesai": ("Selesai", "p-o")}
+
+st.markdown("""<style>
+/* ===== penambahan: Notifikasi (hanya elemen baru) ===== */
+[class*="st-key-ntfu"],[class*="st-key-ntfr"]{border-radius:14px;box-shadow:0 1px 2px rgba(20,84,59,.12),0 3px 8px rgba(20,84,59,.06);margin-bottom:.2rem}
+[class*="st-key-ntfu"]{background:linear-gradient(135deg,#C4E3CD 0%,#A8D5B5 100%)!important;border:1px solid rgba(20,84,59,.16)!important;border-left:5px solid #14543B!important;color:#0F3F2A}
+[class*="st-key-ntfr"]{background:#F7FAF5!important;border:1px solid #D8E2D7!important;color:#25372C}
+[class*="st-key-ntfu"] [data-testid="stCaptionContainer"]{color:#24563E!important}
+[class*="st-key-ntfu"] [data-testid="stMarkdownContainer"] p,[class*="st-key-ntfr"] [data-testid="stMarkdownContainer"] p{overflow-wrap:anywhere}
+@media(max-width:640px){[class*="st-key-ntfu"],[class*="st-key-ntfr"]{border-radius:12px}}
+</style>""", unsafe_allow_html=True)
+DESC["Notifikasi"] = "Pemberitahuan aktivitas yang berkaitan dengan akunmu. Notifikasi terbaru ada di atas."
+
+
+# ---------- keadaan data yang diamati ----------
+def _saldo_semua():
+    """Saldo semua nasabah dalam satu putaran data. Rumusnya sama dengan saldo(): setoran Tabung disetujui dikurangi penarikan."""
+    s = {u["email"]: 0 for u in D["users"] if u["peran"] == "Nasabah"}
+    for d in ok_dep():
+        if d["metode"] == "Tabung" and d["email"] in s:
+            s[d["email"]] += total(d["items"])
+    for w in D["wd"]:
+        if w["email"] in s:
+            s[w["email"]] -= w["jumlah"]
+    return {e: round(v, 2) for e, v in s.items()}
+
+
+def _keadaan():
+    return dict(dep={str(d["id"]): f'{d["status"]}|{d.get("ver", 1)}' for d in D["dep"]},
+                wr={str(r["id"]): f'{r["status"]}|{r["jadwal"]}' for r in D["wr"]},
+                sale={str(s["id"]): s["status"] for s in D["sales"]},
+                wd=[str(w["id"]) for w in D["wd"]],
+                saldo=_saldo_semua(),
+                stok={j: round(v, 4) for j, v in stok().items()})
+
+
+def _penerima(peran): return [u["email"] for u in D["users"] if u["peran"] == peran and u["aktif"]]
+
+
+def _daftar_stok(dic):
+    bagian = [f'{j} {"+" if v > 0 else "-"}{fmt(abs(v))} {tipe(j)["satuan"]}' for j, v in dic.items()]
+    return ", ".join(bagian[:4]) + (f" dan {len(bagian) - 4} jenis lain" if len(bagian) > 4 else "")
+
+
+def _hasilkan(lama, baru):
+    ada = {(n["to"], n["kunci"]) for n in D["notif"]}
+    dep = {str(d["id"]): d for d in D["dep"]}
+    wrs = {str(r["id"]): r for r in D["wr"]}
+    sls = {str(s["id"]): s for s in D["sales"]}
+    wds = {str(w["id"]): w for w in D["wd"]}
+    pengurus, pengepul = _penerima("Pengurus"), _penerima("Pengepul")
+    dapat_penjualan = set()
+
+    def tambah(to, jenis, ikon, judul, isi, tujuan, kunci):
+        if not to or not cari(to) or (to, kunci) in ada:
+            return
+        ada.add((to, kunci))
+        D["notif_seq"] += 1
+        D["notif"].append(dict(id=D["notif_seq"], to=to, jenis=jenis, ikon=ikon, judul=judul, isi=isi, tujuan=tujuan, waktu=now(), baca=False, kunci=kunci))
+
+    # --- setoran ---
+    for did, s in baru["dep"].items():
+        if lama["dep"].get(did) == s:
+            continue
+        d, (status, ver) = dep[did], s.split("|")
+        ls, lv = lama["dep"][did].split("|") if did in lama["dep"] else (None, None)
+        nilai, kunci = rp(total(d["items"])), f"dep:{did}:{s}"
+        if ls is None and status == "Menunggu":
+            tambah(d["email"], "tindakan", "task_alt", "Setoran baru perlu diperiksa", f"Pengurus mencatat setoran #{did} senilai {nilai} ({d['metode']}). Periksa rinciannya dan setujui jika sudah sesuai timbangan.", "Persetujuan Setoran", kunci)
+        elif ls is None and status == "Disetujui":
+            tambah(d["email"], "selesai", "receipt_long", "Setoran dicatat dan disetujui", f"Setoran #{did} senilai {nilai} ({d['metode']}) sudah dicatat dan disetujui di lokasi.", "Riwayat Setoran", kunci)
+        elif status == "Disetujui" and ls == "Menunggu":
+            for e in pengurus:
+                tambah(e, "selesai", "task_alt", "Setoran disetujui nasabah", f"{d['nama']} menyetujui setoran #{did} senilai {nilai} ({d['metode']}).", "Kelola Setoran", kunci)
+        elif status == "Menunggu" and ls is not None and (ls != "Menunggu" or lv != ver):
+            tambah(d["email"], "tindakan", "edit_note", "Setoran diubah, periksa ulang", f"Setoran #{did} diubah Pengurus (kini {nilai}). Mohon periksa dan setujui ulang.", "Persetujuan Setoran", kunci)
+        elif status == "Dibatalkan" and ls is not None:
+            tambah(d["email"], "info", "cancel", "Setoran dibatalkan", f"Setoran #{did} dibatalkan oleh Pengurus dan tidak lagi dihitung.", "Riwayat Setoran", kunci)
+
+    # --- pengajuan penarikan saldo ---
+    for wid, s in baru["wr"].items():
+        if lama["wr"].get(wid) == s:
+            continue
+        r, (status, jadwal) = wrs[wid], s.split("|", 1)
+        nilai, kunci = rp(r["jumlah"]), f"wr:{wid}:{s}"
+        if wid not in lama["wr"]:
+            for e in pengurus:
+                tambah(e, "tindakan", "payments", "Pengajuan penarikan saldo", f"{r['nama']} mengajukan penarikan {nilai}. Saldo nasabah saat ini {rp(saldo(r['email']))}.", "Penarikan Saldo", kunci)
+            tambah(r["email"], "info", "payments", "Pengajuan penarikan terkirim", f"Pengajuan penarikan {nilai} menunggu konfirmasi Pengurus. Saldo belum berkurang.", "Riwayat Penarikan", kunci)
+        elif status == "Disetujui":
+            tambah(r["email"], "info", "payments", "Pengajuan penarikan disetujui", f"Pengajuan {nilai} disetujui. Pengurus akan menentukan jadwal pengambilan.", "Riwayat Penarikan", kunci)
+        elif status == "Menunggu Pengambilan":
+            tambah(r["email"], "tindakan", "event", "Silakan ambil saldo Anda", f"Penarikan {nilai} siap diambil. Jadwal: {jadwal or '-'}.", "Riwayat Penarikan", kunci)
+        elif status == "Selesai":
+            tambah(r["email"], "selesai", "task_alt", "Penarikan selesai", f"Penarikan {nilai} sudah dibayarkan dan dicatat.", "Riwayat Penarikan", kunci)
+        elif status == "Ditolak":
+            tambah(r["email"], "info", "cancel", "Pengajuan penarikan ditolak", f"Pengajuan {nilai} ditolak. Alasan: {r.get('alasan') or '-'}.", "Riwayat Penarikan", kunci)
+
+    # --- penarikan yang dicatat langsung oleh Pengurus (tanpa pengajuan) ---
+    for wid in baru["wd"]:
+        if wid not in lama["wd"] and not wds[wid].get("wr"):
+            w = wds[wid]
+            tambah(w["email"], "selesai", "payments", "Penarikan dicatat", f"Pengurus mencatat penarikan langsung {rp(w['jumlah'])}.", "Riwayat Penarikan", f"wd:{wid}")
+
+    # --- penjualan ke pengepul ---
+    for sid, s in baru["sale"].items():
+        if lama["sale"].get(sid) == s:
+            continue
+        x, kunci = sls[sid], f"sale:{sid}:{s}"
+        nilai = rp(total(x["items"]))
+        if sid not in lama["sale"] and s == "Aktif":
+            tambah(x["email"], "selesai", "local_shipping", "Penjualan tercatat", f"Penjualan #{sid} tanggal {tgl(x['tgl'])} dicatat atas nama Anda, total {nilai}.", "Riwayat Penjualan", kunci)
+            dapat_penjualan.add(x["email"])
+            for e in pengurus:
+                tambah(e, "selesai", "local_shipping", "Penjualan ke pengepul tercatat", f"Penjualan #{sid} kepada {x['pengepul']} senilai {nilai} berhasil dicatat.", "Penjualan Pengepul", kunci)
+        elif s == "Dibatalkan" and sid in lama["sale"]:
+            tambah(x["email"], "info", "cancel", "Penjualan dibatalkan", f"Penjualan #{sid} dibatalkan oleh Pengurus.", "Riwayat Penjualan", kunci)
+            dapat_penjualan.add(x["email"])
+            for e in pengurus:
+                tambah(e, "info", "cancel", "Penjualan dibatalkan", f"Penjualan #{sid} kepada {x['pengepul']} dibatalkan dan stok dikembalikan.", "Penjualan Pengepul", kunci)
+
+    # --- saldo nasabah berubah (dari sebab apa pun: setoran, edit, pembatalan, penarikan) ---
+    for email, v in baru["saldo"].items():
+        o = lama["saldo"].get(email, 0)
+        if abs(v - o) >= 0.005:
+            arah = "bertambah" if v > o else "berkurang"
+            tambah(email, "info", "account_balance_wallet", "Saldo diperbarui", f"Saldo Anda {arah} {rp(abs(v - o))}. Saldo sekarang {rp(v)}.", "Saldo Saya", f"saldo:{email}:{D['notif_seq'] + 1}")
+
+    # --- stok berubah (untuk pengepul; tanpa harga) ---
+    delta = {j: round(baru["stok"].get(j, 0) - lama["stok"].get(j, 0), 4) for j in set(baru["stok"]) | set(lama["stok"])}
+    delta = {j: v for j, v in sorted(delta.items()) if abs(v) >= 0.0001}
+    if delta:
+        kosong = not baru["stok"]
+        isi = "Stok kembali nol setelah pengangkutan." if kosong and all(v < 0 for v in delta.values()) else "Perubahan stok: " + _daftar_stok(delta) + "."
+        for e in pengepul:
+            if e not in dapat_penjualan:
+                tambah(e, "info", "inventory_2", "Stok sampah berubah", isi, "Perkiraan Stok", f"stok:{e}:{D['notif_seq'] + 1}")
+
+    if len(D["notif"]) > NTF_MAKS_PER_AKUN:  # batasi riwayat per akun agar data tidak membengkak
+        hitung, simpan = {}, []
+        for n in reversed(D["notif"]):
+            hitung[n["to"]] = hitung.get(n["to"], 0) + 1
+            if hitung[n["to"]] <= NTF_MAKS_PER_AKUN:
+                simpan.append(n)
+        D["notif"] = simpan[::-1]
+
+
+def amati_aktivitas():
+    """Dipanggil di awal dan akhir setiap proses skrip. Pertama kali (belum ada catatan sebelumnya) hanya mencatat
+    keadaan awal tanpa membuat notifikasi, supaya data lama tidak dibanjiri notifikasi."""
+    with ST["lock"]:
+        D.setdefault("notif", [])
+        D.setdefault("notif_seq", 0)
+        baru, lama = _keadaan(), D.get("notif_state")
+        if lama is None:
+            D["notif_state"] = baru
+        elif lama != baru:
+            _hasilkan(lama, baru)
+            D["notif_state"] = baru
+
+
+# ---------- akses notifikasi: selalu difilter dari akun yang sedang masuk ----------
+def notif_saya(email): return sorted((n for n in D.get("notif", []) if n["to"] == email), key=lambda n: n["id"], reverse=True)
+def jumlah_belum_baca(email): return sum(1 for n in D.get("notif", []) if n["to"] == email and not n["baca"])
+
+
+def tandai_baca(i):
+    for n in D.get("notif", []):
+        if n["id"] == i and n["to"] == S.get("uid"):
+            n["baca"] = True
+
+
+def tandai_semua():
+    for n in D.get("notif", []):
+        if n["to"] == S.get("uid"):
+            n["baca"] = True
+
+
+def buka_notif(i, tujuan):
+    tandai_baca(i)
+    S["goto"] = tujuan
+
+
+def badge_notif(k):
+    return f"  :orange[**({NOTIF_BELUM})**]" if k == "Notifikasi" and NOTIF_BELUM else ""
+
+
+def siapkan_notifikasi():
+    """Awal proses skrip: amati perubahan, hitung badge, dan beri toast sekali untuk notifikasi yang baru masuk."""
+    amati_aktivitas()
+    em = CU["email"]
+    mine_ = notif_saya(em)
+    mx = mine_[0]["id"] if mine_ else 0
+    jml = jumlah_belum_baca(em)
+    tanda = S.get("notif_terlihat")
+    if tanda and tanda[0] == em and mx > tanda[1]:
+        baru = [n for n in mine_ if n["id"] > tanda[1] and not n["baca"]]
+        if baru:
+            st.toast(baru[0]["judul"] if len(baru) == 1 else f"{len(baru)} notifikasi baru", icon=":material/notifications:")
+    S["notif_terlihat"] = (em, mx)
+    S["notif_n_tampil"] = jml
+    return jml
+
+
+@st.fragment(run_every="15s")
+def pantau_notif():
+    """Memeriksa tiap 15 detik apakah jumlah notifikasi belum dibaca berubah (mis. dari aktivitas pengguna lain); jika ya, muat ulang agar badge ikut berubah."""
+    if jumlah_belum_baca(S.get("uid")) != S.get("notif_n_tampil"):
+        st.rerun()
+
+
+def pg_notifikasi():
+    head("Notifikasi")
+    em = CU["email"]
+    semua = notif_saya(em)
+    belum = [n for n in semua if not n["baca"]]
+    a, b = st.columns([3, 2])
+    mode = a.radio("Tampilkan", ["Belum dibaca", "Semua riwayat"], horizontal=True, key="ntf_filter")
+    b.button("Tandai Semua Dibaca", icon=":material/done_all:", key="ntf_semua", on_click=tandai_semua, disabled=not belum, width="stretch")
+    st.caption(f"{len(belum)} belum dibaca dari {len(semua)} notifikasi.")
+    data = belum if mode == "Belum dibaca" else semua
+    if not data:
+        pesan = ("Tidak ada notifikasi baru. Semua sudah dibaca." if semua else "Belum ada notifikasi. Pemberitahuan tentang aktivitas akunmu akan muncul di sini.")
+        st.markdown(f'<div class="es">{ico("check")}<b>Semua beres</b><p>{pesan}</p></div>', unsafe_allow_html=True)
+        return
+    batas = S.get("ntf_batas", 20)
+    for n in data[:batas]:
+        label, kelas = NTF_JENIS.get(n["jenis"], NTF_JENIS["info"])
+        with st.container(border=True, key=f"{'ntfr' if n['baca'] else 'ntfu'}{n['id']}"):
+            baru_ = "" if n["baca"] else ' <span class="pill p-o">Baru</span>'
+            ikon = re.sub(r"[^a-z_]", "", n.get("ikon") or "notifications")
+            st.markdown(f':material/{ikon}: **{n["judul"]}** <span class="pill {kelas}">{label}</span>{baru_}', unsafe_allow_html=True)
+            st.markdown(html.escape(n["isi"]).replace("$", "\\$"))
+            st.caption(f'{wkt(n["waktu"])} · {"Sudah dibaca" if n["baca"] else "Belum dibaca"}')
+            c = st.columns([2, 2, 3])
+            if n["tujuan"] in PAGES.get(CU["peran"], {}):
+                c[0].button("Buka halaman", icon=":material/open_in_new:", key=f"nb{n['id']}", type="primary", on_click=buka_notif, args=(n["id"], n["tujuan"]), width="stretch")
+            if not n["baca"]:
+                c[1].button("Tandai dibaca", icon=":material/check:", key=f"nr{n['id']}", on_click=tandai_baca, args=(n["id"],), width="stretch")
+    if len(data) > batas:
+        st.button(f"Tampilkan lebih banyak ({len(data) - batas} lagi)", key="ntf_lagi", on_click=lambda: S.__setitem__("ntf_batas", S.get("ntf_batas", 20) + 20))
+
+
 def masuk(): return cari(S.get("uid"))
 
 
@@ -1749,6 +2007,12 @@ PENGEPUL = {"Beranda": ("home", p_beranda), "Perkiraan Stok": ("inventory_2", p_
 PAGES = {"Pengurus": PENGURUS, "Nasabah": NASABAH, "Pengepul": PENGEPUL}
 for _menu in PAGES.values():  # penambahan: menu Panduan Penggunaan untuk semua peran
     _menu["Panduan Penggunaan"] = ("menu_book", pg_panduan)
+    _item = list(_menu.items())  # penambahan: menu Notifikasi tepat di bawah Beranda
+    _menu.clear()
+    for _k, _v in _item:
+        _menu[_k] = _v
+        if _k == "Beranda":
+            _menu["Notifikasi"] = ("notifications", pg_notifikasi)
 if MODE_DEMO:  # halaman akun versi aman untuk Mode Demo
     PENGURUS["Pengaturan"] = ("settings", pg_atur_demo)
     NASABAH["Profil Saya"] = ("person", profil_demo)
@@ -1756,6 +2020,9 @@ if MODE_DEMO:  # halaman akun versi aman untuk Mode Demo
 
 
 def go(p): S["goto"] = p
+
+
+NOTIF_BELUM = siapkan_notifikasi()  # penambahan: notifikasi
 
 
 @lru_cache(maxsize=1)
@@ -1782,7 +2049,7 @@ with st.sidebar:
         if S.get(kunci) not in menu:
             S[kunci] = "Beranda"
         lencana = len(wr_open()) if CU["peran"] == "Pengurus" else 0
-        st.radio("Menu", list(menu), key=kunci, format_func=lambda k: f":material/{menu[k][0]}: {k}" + (f"  ({lencana})" if k == "Penarikan Saldo" and lencana else ""), label_visibility="collapsed", width="stretch")
+        st.radio("Menu", list(menu), key=kunci, format_func=lambda k: f":material/{menu[k][0]}: {k}" + (f"  ({lencana})" if k == "Penarikan Saldo" and lencana else "") + badge_notif(k), label_visibility="collapsed", width="stretch")
         S.page = S[kunci]
     if st.button("Keluar", icon=":material/logout:", type="tertiary", width="stretch"):
         S.page = "Beranda"
@@ -1799,4 +2066,5 @@ else:
     halaman[S.page if S.page in halaman else "Beranda"][1]()
     jalan_pintas_panduan()
 
+amati_aktivitas()  # penambahan: notifikasi untuk perubahan pada proses ini
 simpan_jika_berubah()

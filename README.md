@@ -104,6 +104,7 @@ Berkas `secrets.toml` tidak boleh diunggah ke GitHub.
 - `demo_data.py`: pembangun data simulasi untuk Mode Demo
 - `panduan.py`: isi Panduan Penggunaan (per peran dan per halaman)
 - `tests/uji_fitur.py`: uji fungsional (fitur lama, Mode Demo, Panduan)
+- `tests/uji_notifikasi.py`: uji Sistem Notifikasi dengan beberapa akun sekaligus
 - `requirements.txt`: daftar pustaka
 - `assets/`: logo aplikasi EcoLedger Darling
 - `.streamlit/`: pengaturan tema dan contoh pengaturan rahasia
@@ -129,5 +130,12 @@ Di halaman login tersedia tombol **Masuk sebagai Demo** (tanpa email, kata sandi
 - Tombol **Panduan Halaman Ini** di bagian atas setiap halaman membuka penjelasan khusus halaman yang sedang dibuka.
 - Pengepul hanya melihat panduan Pengepul; Nasabah hanya panduan Nasabah; Pengurus melihat ketiganya.
 
+## Notifikasi Aktivitas
+Menu **Notifikasi** (tepat di bawah Beranda) dan tombol **Notifikasi** di atas halaman tersedia untuk Pengurus, Nasabah, dan Pengepul.
+- Badge angka menunjukkan notifikasi yang belum dibaca; notifikasi baru juga memunculkan pemberitahuan singkat di layar. Badge diperiksa otomatis tiap 15 detik.
+- Setiap notifikasi memuat ikon, judul, ringkasan, waktu (WIB), tingkat kepentingan (Perlu tindakan / Informasi / Selesai), dan tombol **Buka halaman** menuju halaman terkait.
+- Tersedia **Tandai dibaca**, **Tandai Semua Dibaca**, dan riwayat (**Semua riwayat**).
+- Notifikasi dibuat otomatis dari aktivitas yang benar-benar berhasil tersimpan, tersimpan permanen di database yang sama, dan hanya terlihat oleh penerimanya.
+
 ## Menjalankan Uji
-`python tests/uji_fitur.py` (memakai SQLite sementara, tidak menyentuh data asli).
+`python tests/uji_fitur.py` dan `python tests/uji_notifikasi.py` (memakai SQLite sementara, tidak menyentuh data asli).

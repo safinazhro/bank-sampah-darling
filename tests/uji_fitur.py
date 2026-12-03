@@ -33,7 +33,7 @@ def pilih_menu(at, nama):
 
 import re
 def menu(at):
-    return [re.sub(r"\s+\(\d+\)$", "", re.sub(r"^:material/\w+:\s*", "", o)) for o in at.sidebar.radio[0].options]
+    return [re.sub(r"\s+:orange\[\*\*\(\d+\)\*\*\]$", "", re.sub(r"\s+\(\d+\)$", "", re.sub(r"^:material/\w+:\s*", "", o))) for o in at.sidebar.radio[0].options]
 
 def snapshot():
     con = sqlite3.connect(DB)
@@ -107,7 +107,7 @@ t = {x.label: x for x in at.text_input}
 t["Kata sandi sekarang"].input(pw_n); t["Kata sandi baru (minimal 8 karakter)"].input("nasabah123"); t["Ulangi kata sandi baru"].input("nasabah123")
 next(b for b in at.button if b.label == "Simpan kata sandi baru").click(); at.run()
 at = baru(); at = login(at, "Nasabah", "nasabah@uji.id", "nasabah123")
-cek("B3 Nasabah masuk: menu Nasabah + Panduan", menu(at) == ["Beranda", "Persetujuan Setoran", "Riwayat Setoran", "Saldo Saya", "Riwayat Penarikan", "Profil Saya", "Panduan Penggunaan"], menu(at))
+cek("B3 Nasabah masuk: menu Nasabah + Panduan", menu(at) == ["Beranda", "Notifikasi", "Persetujuan Setoran", "Riwayat Setoran", "Saldo Saya", "Riwayat Penarikan", "Profil Saya", "Panduan Penggunaan"], menu(at))
 cek("B4 Nasabah melihat saldo Rp20.000", "Rp20.000" in " ".join(str(m.value) for m in at.markdown))
 
 at = baru(); at = login(at, "Pengepul", "pengepul@uji.id", pw_p)
@@ -115,7 +115,7 @@ t = {x.label: x for x in at.text_input}
 t["Kata sandi sekarang"].input(pw_p); t["Kata sandi baru (minimal 8 karakter)"].input("pengepul123"); t["Ulangi kata sandi baru"].input("pengepul123")
 next(b for b in at.button if b.label == "Simpan kata sandi baru").click(); at.run()
 at = baru(); at = login(at, "Pengepul", "pengepul@uji.id", "pengepul123")
-cek("B5 Pengepul masuk: menu Pengepul + Panduan", menu(at) == ["Beranda", "Perkiraan Stok", "Riwayat Penjualan", "Profil Saya", "Panduan Penggunaan"], menu(at))
+cek("B5 Pengepul masuk: menu Pengepul + Panduan", menu(at) == ["Beranda", "Notifikasi", "Perkiraan Stok", "Riwayat Penjualan", "Profil Saya", "Panduan Penggunaan"], menu(at))
 
 # peran salah ditolak (keamanan login lama)
 at = baru(); at = login(at, "Pengurus", "nasabah@uji.id", "nasabah123")
@@ -147,7 +147,7 @@ def ganti_peran(at, peran):
     sc.set_value(peran)
     return at.run()
 at = ganti_peran(at, "Nasabah")
-cek("C7 berpindah ke tampilan Nasabah", menu(at)[1] == "Persetujuan Setoran" and not at.exception, at.exception)
+cek("C7 berpindah ke tampilan Nasabah", menu(at)[2] == "Persetujuan Setoran" and not at.exception, at.exception)
 rusak = []
 for m in menu(at):
     at = pilih_menu(at, m)
@@ -187,7 +187,7 @@ cek("C15 Input Setoran demo: daftar nasabah dummy", any("Nasabah Demo" in (s.opt
 
 # pengepul
 at = ganti_peran(at, "Pengepul")
-cek("C16 berpindah ke tampilan Pengepul", menu(at) == ["Beranda", "Perkiraan Stok", "Riwayat Penjualan", "Profil Saya", "Panduan Penggunaan"], menu(at))
+cek("C16 berpindah ke tampilan Pengepul", menu(at) == ["Beranda", "Notifikasi", "Perkiraan Stok", "Riwayat Penjualan", "Profil Saya", "Panduan Penggunaan"], menu(at))
 rusak = []
 for m in menu(at):
     at = pilih_menu(at, m)
