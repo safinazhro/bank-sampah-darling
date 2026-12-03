@@ -1537,8 +1537,14 @@ st.markdown("""<style>
 .demo.demo-bar b{font-size:.72rem;letter-spacing:.06em;background:#7a5600;color:#fff3cf;border-radius:99px;padding:.1rem .6rem}
 [class*="st-key-barx"]{margin-bottom:.5rem}
 [class*="st-key-barx"] .stButton>button{font-size:.84rem}
-.st-key-barx_bantu{align-items:flex-end;margin:-.4rem 0 -.6rem}
-.st-key-barx_bantu .stButton>button,.st-key-pnd_hal .stButton>button{min-height:2rem;padding:.2rem .5rem;color:#14543B}
+/* rapikan jarak atas: blok <style> bertinggi nol tidak lagi menambah jarak antar-elemen (tiap blok sebelumnya menyisakan 1rem kosong) */
+[data-testid="stMain"] .stElementContainer:has(style:only-child){margin-bottom:-1rem}
+@media(min-width:641px){[data-testid="stMainBlockContainer"].block-container{padding-top:3.5rem!important}}
+/* ikon ? kecil mengambang di pojok kanan atas tanpa memakai tinggi baris, jadi tidak ada ruang kosong di atas judul */
+.st-key-barx_bantu{height:0;margin:0 0 -1rem;position:relative;z-index:5;overflow:visible}
+.st-key-barx_bantu>.stElementContainer{position:absolute;right:0;top:.1rem;width:auto}
+@media(max-width:640px){.st-key-barx_bantu>.stElementContainer{top:-2.3rem}}
+.st-key-barx_bantu .stButton>button,.st-key-pnd_hal .stButton>button{min-height:1.7rem;padding:.1rem .5rem;color:#14543B}
 [class*="st-key-barx"] [data-testid="stButtonGroup"]{max-width:100%;flex-wrap:wrap}
 [class*="st-key-demobox"]{background:linear-gradient(135deg,#C4E3CD 0%,#A8D5B5 100%)!important;border:1px solid rgba(20,84,59,.16)!important;border-radius:14px;box-shadow:0 1px 2px rgba(20,84,59,.12),0 3px 8px rgba(20,84,59,.06);color:#0F3F2A;margin-top:.8rem}
 [class*="st-key-demobox"] [data-testid="stCaptionContainer"]{color:#24563E!important}
