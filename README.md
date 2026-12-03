@@ -127,11 +127,11 @@ Di halaman login tersedia tombol **Masuk sebagai Demo** (tanpa email, kata sandi
 
 ## Panduan Penggunaan
 - Menu **Panduan Penggunaan** tersedia untuk semua peran (juga lewat tombol di Profil Saya / Pengaturan).
-- Tombol **Panduan Halaman Ini** di bagian atas setiap halaman membuka penjelasan khusus halaman yang sedang dibuka.
+- Ikon tanda tanya (**?**) kecil di bagian atas setiap halaman membuka penjelasan khusus halaman yang sedang dibuka.
 - Pengepul hanya melihat panduan Pengepul; Nasabah hanya panduan Nasabah; Pengurus melihat ketiganya.
 
 ## Notifikasi Aktivitas
-Menu **Notifikasi** (tepat di bawah Beranda) dan tombol **Notifikasi** di atas halaman tersedia untuk Pengurus, Nasabah, dan Pengepul.
+Menu **Notifikasi** (tepat di bawah Beranda, dengan ikon lonceng dan angka belum dibaca) tersedia untuk Pengurus, Nasabah, dan Pengepul.
 - Badge angka menunjukkan notifikasi yang belum dibaca; notifikasi baru juga memunculkan pemberitahuan singkat di layar. Badge diperiksa otomatis tiap 15 detik.
 - Setiap notifikasi memuat ikon, judul, ringkasan, waktu (WIB), tingkat kepentingan (Perlu tindakan / Informasi / Selesai), dan tombol **Buka halaman** menuju halaman terkait.
 - Tersedia **Tandai dibaca**, **Tandai Semua Dibaca**, dan riwayat (**Semua riwayat**).

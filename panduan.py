@@ -2,7 +2,7 @@
 
 Satu sumber isi dipakai di dua tempat:
   1. menu "Panduan Penggunaan" (lengkap, per peran), dan
-  2. tombol "Panduan Halaman Ini" (hanya halaman yang sedang dibuka).
+  2. ikon tanda tanya (?) "Panduan Halaman Ini" (hanya halaman yang sedang dibuka).
 
 Nama menu, tombol, dan status di sini mengikuti tulisan yang tampil di aplikasi.
 Panduan Pengepul sengaja tidak menyebut harga beli dari nasabah, saldo nasabah,
@@ -23,7 +23,7 @@ PENGURUS = {
         "Menerima pemberitahuan aktivitas yang perlu diketahui Pengurus: pengajuan penarikan saldo dari nasabah, setoran yang disetujui nasabah, dan penjualan ke pengepul.",
         "Pengurus. Setiap Pengurus mendapat notifikasinya sendiri-sendiri.",
         ["Tidak ada yang perlu disiapkan. Notifikasi dibuat otomatis saat aktivitasnya berhasil tersimpan."],
-        [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping dan tombol Notifikasi di bagian atas halaman menampilkan angka jumlah notifikasi yang belum dibaca. Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
+        [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping menampilkan angka jumlah notifikasi yang belum dibaca, misalnya Notifikasi (2). Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
          ("Pilihan Belum dibaca / Semua riwayat", "Belum dibaca hanya menampilkan yang baru. Semua riwayat menampilkan juga yang sudah dibaca, jadi aktivitas sebelumnya tetap bisa dilihat."),
          ("Tandai Semua Dibaca", "Menandai seluruh notifikasi Anda sebagai sudah dibaca sekaligus."),
          ("Kartu notifikasi", "Berisi ikon, judul, label tingkat kepentingan (Perlu tindakan, Informasi, atau Selesai), label Baru jika belum dibaca, ringkasan aktivitas, serta waktu kejadian. Yang terbaru ada paling atas."),
@@ -290,7 +290,7 @@ PENGURUS = {
         "Semua pengguna. Pengurus melihat panduan ketiga peran.",
         ["Tidak ada."],
         [("Tab", "Pilih tab sesuai kebutuhan. Klik judul halaman di dalam tab untuk membukanya."),
-         ("Panduan Halaman Ini", "Tombol di bagian atas setiap halaman untuk membuka penjelasan halaman yang sedang dibuka.")],
+         ("Panduan Halaman Ini", "Ikon tanda tanya kecil di bagian atas setiap halaman untuk membuka penjelasan halaman yang sedang dibuka.")],
         ["Pilih tab.", "Klik halaman yang ingin dipelajari.", "Baca bagian Fungsi, Langkah, dan Kendala."],
         ["Tidak ada data yang berubah."], ["Penjelasan halaman terbuka."],
         [("Ingin panduan halaman lain", "Buka menu Panduan Penggunaan dan pilih halamannya.")]),
@@ -304,7 +304,7 @@ NASABAH = {
         "Menerima pemberitahuan tentang akun dan transaksi Anda sendiri: setoran baru yang perlu diperiksa, perubahan saldo, dan perkembangan pengajuan penarikan.",
         "Nasabah. Anda hanya menerima notifikasi milik Anda sendiri.",
         ["Tidak ada yang perlu disiapkan. Notifikasi dibuat otomatis saat aktivitasnya berhasil tersimpan."],
-        [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping dan tombol Notifikasi di bagian atas halaman menampilkan angka jumlah notifikasi yang belum dibaca. Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
+        [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping menampilkan angka jumlah notifikasi yang belum dibaca, misalnya Notifikasi (2). Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
          ("Pilihan Belum dibaca / Semua riwayat", "Belum dibaca hanya menampilkan yang baru. Semua riwayat menampilkan juga yang sudah dibaca, jadi aktivitas sebelumnya tetap bisa dilihat."),
          ("Tandai Semua Dibaca", "Menandai seluruh notifikasi Anda sebagai sudah dibaca sekaligus."),
          ("Kartu notifikasi", "Berisi ikon, judul, label tingkat kepentingan (Perlu tindakan, Informasi, atau Selesai), label Baru jika belum dibaca, ringkasan aktivitas, serta waktu kejadian. Yang terbaru ada paling atas."),
@@ -409,7 +409,7 @@ NASABAH = {
         "Berisi tutorial lengkap menu yang tersedia untuk Nasabah.",
         "Nasabah.", ["Tidak ada."],
         [("Tab dan judul halaman", "Klik judul halaman untuk membuka penjelasannya."),
-         ("Panduan Halaman Ini", "Tombol di bagian atas setiap halaman untuk membuka penjelasan halaman yang sedang dibuka.")],
+         ("Panduan Halaman Ini", "Ikon tanda tanya kecil di bagian atas setiap halaman untuk membuka penjelasan halaman yang sedang dibuka.")],
         ["Pilih halaman yang ingin dipelajari.", "Baca langkah-langkahnya."],
         ["Tidak ada data yang berubah."], ["Penjelasan terbuka."],
         [("Ingin panduan halaman lain", "Buka menu Panduan Penggunaan dan pilih halamannya.")]),
@@ -423,7 +423,7 @@ PENGEPUL = {
         "Menerima pemberitahuan tentang penjualan yang dicatat atas nama Anda dan perubahan perkiraan stok sampah.",
         "Pengepul. Anda hanya menerima notifikasi yang berkaitan dengan hak akses Pengepul.",
         ["Tidak ada yang perlu disiapkan. Notifikasi dibuat otomatis saat aktivitasnya berhasil tersimpan."],
-        [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping dan tombol Notifikasi di bagian atas halaman menampilkan angka jumlah notifikasi yang belum dibaca. Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
+        [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping menampilkan angka jumlah notifikasi yang belum dibaca, misalnya Notifikasi (2). Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
          ("Pilihan Belum dibaca / Semua riwayat", "Belum dibaca hanya menampilkan yang baru. Semua riwayat menampilkan juga yang sudah dibaca, jadi aktivitas sebelumnya tetap bisa dilihat."),
          ("Tandai Semua Dibaca", "Menandai seluruh notifikasi Anda sebagai sudah dibaca sekaligus."),
          ("Kartu notifikasi", "Berisi ikon, judul, label tingkat kepentingan (Perlu tindakan, Informasi, atau Selesai), label Baru jika belum dibaca, ringkasan aktivitas, serta waktu kejadian. Yang terbaru ada paling atas."),
@@ -488,7 +488,7 @@ PENGEPUL = {
         "Berisi tutorial lengkap menu yang tersedia untuk Pengepul.",
         "Pengepul.", ["Tidak ada."],
         [("Tab dan judul halaman", "Klik judul halaman untuk membuka penjelasannya."),
-         ("Panduan Halaman Ini", "Tombol di bagian atas setiap halaman untuk membuka penjelasan halaman yang sedang dibuka.")],
+         ("Panduan Halaman Ini", "Ikon tanda tanya kecil di bagian atas setiap halaman untuk membuka penjelasan halaman yang sedang dibuka.")],
         ["Pilih halaman yang ingin dipelajari.", "Baca langkah-langkahnya."],
         ["Tidak ada data yang berubah."], ["Penjelasan terbuka."],
         [("Ingin panduan halaman lain", "Buka menu Panduan Penggunaan dan pilih halamannya.")]),
@@ -524,7 +524,7 @@ MULAI_CEPAT = [
     ("Memakai menu", ["Menu ada di panel hijau di sisi kiri. Klik nama menu untuk membuka halamannya.",
                       "Di HP dan tablet, panel menu disembunyikan. Klik ikon panah di pojok kiri atas layar untuk membukanya, dan ikon yang sama untuk menutupnya.",
                       "Untuk keluar, klik Keluar di bagian bawah panel menu."]),
-    ("Meminta bantuan", ["Klik Panduan Halaman Ini di bagian atas halaman untuk penjelasan halaman yang sedang dibuka.",
+    ("Meminta bantuan", ["Klik ikon tanda tanya (?) di bagian atas halaman untuk penjelasan halaman yang sedang dibuka.",
                          "Buka menu Panduan Penggunaan di panel menu untuk tutorial lengkap seluruh halaman.",
                          "Menu Panduan Penggunaan juga bisa dibuka lewat tombol di halaman Profil Saya (Nasabah dan Pengepul) atau Pengaturan (Pengurus)."]),
     ("Notifikasi", ["Menu Notifikasi (di bawah Beranda) dan tombol Notifikasi di atas halaman menampilkan angka jumlah yang belum dibaca.",
@@ -540,7 +540,7 @@ DEMO = [
     ("2. Berpindah tampilan Pengurus, Nasabah, dan Pengepul", ["Pada bagian atas halaman, cari Lihat tampilan sebagai.",
                        "Klik Pengurus, Nasabah, atau Pengepul. Menu dan halaman langsung berganti sesuai peran itu.",
                        "Data simulasi tetap sama saat berpindah peran, jadi hasil kerja di satu peran bisa dilihat di peran lain."]),
-    ("3. Menjelajahi menu", ["Klik setiap menu di panel kiri.", "Klik Panduan Halaman Ini pada halaman mana pun jika ingin tahu fungsinya.",
+    ("3. Menjelajahi menu", ["Klik setiap menu di panel kiri.", "Klik ikon tanda tanya (?) pada halaman mana pun jika ingin tahu fungsinya.",
                               "Halaman tertentu di Mode Demo bersifat terbatas: Pengaturan dan Profil Saya tidak menyimpan perubahan akun, kata sandi, atau penyimpanan data."]),
     ("4. Mencoba simulasi setoran", ["Pilih tampilan Pengurus lalu buka menu Input Setoran.", "Pilih nasabah, metode, isi jenis dan jumlah sampah.",
                                       "Pilih Nasabah setuju lewat akunnya lalu klik Simpan & Kirim ke Nasabah. Setoran akan menunggu persetujuan.",

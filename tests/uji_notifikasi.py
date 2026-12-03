@@ -94,7 +94,7 @@ pra.run()
 cek("2.8 toast tidak diulang pada proses berikutnya", len(pra.toast) == 0, len(pra.toast))
 n1 = sesi(N1)
 cek("2.5 badge Nasabah = 1", badge(n1) == 1, badge(n1))
-cek("2.6 tombol Notifikasi di bar atas menampilkan angka", any(b.label == "Notifikasi (1)" for b in n1.button))
+cek("2.6 tombol besar Notifikasi di atas halaman sudah tidak ada; badge hanya di sidebar", not any(str(b.label).startswith("Notifikasi") or b.label == "Panduan Halaman Ini" for b in n1.button) and badge(n1) == 1)
 
 # =========================================================
 # 3. Nasabah membuka notifikasi -> halaman terkait; tandai dibaca
@@ -298,7 +298,7 @@ cek("11.5 demo: Tandai Semua Dibaca -> badge 0", badge(d) == 0)
 cek("11.6 ISOLASI: database produksi tidak berubah oleh notifikasi demo", json.dumps(baca_db(), sort_keys=True) == SNAP)
 # Panduan
 d2 = AppTest.from_file(APP, default_timeout=120).run(); tombol(d2, "Masuk sebagai Demo").click(); d2.run()
-d2 = pilih(d2, "Notifikasi"); tombol(d2, "Panduan Halaman Ini").click(); d2.run()
+d2 = pilih(d2, "Notifikasi"); next(b for b in d2.button if b.key == "pnd_hal").click(); d2.run()
 cek("11.7 Panduan Halaman Ini di halaman Notifikasi tanpa error", not d2.exception, d2.exception)
 
 g = [n for n, o in HASIL if not o]

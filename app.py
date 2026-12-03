@@ -1537,6 +1537,8 @@ st.markdown("""<style>
 .demo.demo-bar b{font-size:.72rem;letter-spacing:.06em;background:#7a5600;color:#fff3cf;border-radius:99px;padding:.1rem .6rem}
 [class*="st-key-barx"]{margin-bottom:.5rem}
 [class*="st-key-barx"] .stButton>button{font-size:.84rem}
+.st-key-barx_bantu{align-items:flex-end;margin:-.4rem 0 -.6rem}
+.st-key-barx_bantu .stButton>button,.st-key-pnd_hal .stButton>button{min-height:2rem;padding:.2rem .5rem;color:#14543B}
 [class*="st-key-barx"] [data-testid="stButtonGroup"]{max-width:100%;flex-wrap:wrap}
 [class*="st-key-demobox"]{background:linear-gradient(135deg,#C4E3CD 0%,#A8D5B5 100%)!important;border:1px solid rgba(20,84,59,.16)!important;border-radius:14px;box-shadow:0 1px 2px rgba(20,84,59,.12),0 3px 8px rgba(20,84,59,.06);color:#0F3F2A;margin-top:.8rem}
 [class*="st-key-demobox"] [data-testid="stCaptionContainer"]{color:#24563E!important}
@@ -1657,26 +1659,23 @@ def dialog_panduan(peran, halaman):
 
 
 def bar_atas():
-    """Di atas setiap halaman: lonceng Notifikasi, tombol Panduan Halaman Ini, dan (Mode Demo) pita penanda serta pengalih peran."""
+    """Di atas setiap halaman: (Mode Demo) pita penanda dan pengalih peran, serta ikon tanda tanya kecil untuk Panduan Halaman Ini.
+    Tombol besar Notifikasi dan Panduan Halaman Ini sudah dihapus; Notifikasi cukup lewat menu di sidebar (lonceng + angka)."""
     peran, hal = CU["peran"], S.page
-    label_notif = f"Notifikasi ({NOTIF_BELUM})" if NOTIF_BELUM else "Notifikasi"
-    ikon_notif = ":material/notifications_active:" if NOTIF_BELUM else ":material/notifications:"
+    ikon_bantu = dict(icon=":material/help:", key="pnd_hal", type="tertiary", help="Panduan halaman ini")
     if MODE_DEMO:
         st.markdown('<div class="demo demo-bar"><b>MODE DEMO</b><span>Anda mencoba aplikasi dengan data simulasi. Semua aktivitas hanya berlaku di sesi ini dan tidak mengubah data asli.</span></div>', unsafe_allow_html=True)
         S["demo_peran"] = peran
         with st.container(key="barx"):
-            a, b, n, c = st.columns([5, 3, 3, 3])
+            a, b, c = st.columns([6, 3, 1])
             with a:
                 st.markdown('<div class="lgt">Lihat tampilan sebagai</div>', unsafe_allow_html=True)
                 st.segmented_control("Lihat tampilan sebagai", list(DEMO_USERS), key="demo_peran", on_change=ganti_peran_demo, label_visibility="collapsed")
             b.button("Atur ulang data demo", icon=":material/restart_alt:", key="demo_reset", on_click=atur_ulang_demo, width="stretch")
-            n.button(label_notif, icon=ikon_notif, key="bel_notif", type="primary" if NOTIF_BELUM else "secondary", on_click=go, args=("Notifikasi",), width="stretch")
-            buka = c.button("Panduan Halaman Ini", icon=":material/help:", key="pnd_hal", width="stretch")
+            buka = c.button(" ", **ikon_bantu)
     else:
-        with st.container(key="barx"):
-            _, n, c = st.columns([4, 3, 3])
-            n.button(label_notif, icon=ikon_notif, key="bel_notif", type="primary" if NOTIF_BELUM else "secondary", on_click=go, args=("Notifikasi",), width="stretch")
-            buka = c.button("Panduan Halaman Ini", icon=":material/help:", key="pnd_hal", width="stretch")
+        with st.container(key="barx_bantu"):
+            buka = st.button(" ", **ikon_bantu)
     pantau_notif()
     if buka:
         dialog_panduan(peran, hal)
@@ -1911,7 +1910,7 @@ def buka_notif(i, tujuan):
 
 
 def badge_notif(k):
-    return f"  :orange[**({NOTIF_BELUM})**]" if k == "Notifikasi" and NOTIF_BELUM else ""
+    return f"  :orange[**({NOTIF_BELUM})**]" if k == "Notifikasi" and NOTIF_BELUM else ""  # badge angka di samping tulisan Notifikasi
 
 
 def siapkan_notifikasi():

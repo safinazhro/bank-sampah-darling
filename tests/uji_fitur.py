@@ -23,6 +23,9 @@ def teks(at):
         out += [str(getattr(e, "value", "")) for e in getattr(at, k)]
     return "\n".join(out)
 
+def ikon_bantu(at): return next((b for b in at.button if b.key == "pnd_hal"), None)
+
+
 def tombol(at, label):
     return next((b for b in at.button if b.label == label), None)
 
@@ -221,7 +224,7 @@ cek("D2 Pengurus: ada panduan 12 halaman Pengurus", sum(1 for e in at.expander) 
 
 # tombol Panduan Halaman Ini per halaman
 at = pilih_menu(at, "Input Setoran")
-tombol(at, "Panduan Halaman Ini").click(); at.run()
+ikon_bantu(at).click(); at.run()
 cek("D3 Panduan Halaman Ini membuka panduan Input Setoran (bukan umum)", not at.exception, at.exception)
 
 # konsistensi: kunci panduan sama dengan menu aplikasi
@@ -236,11 +239,12 @@ for peran in ("Pengurus", "Nasabah", "Pengepul"):
     rusak = []
     for m in menu_:
         at2 = pilih_menu(at2, m)
-        b = tombol(at2, "Panduan Halaman Ini")
+        b = ikon_bantu(at2)
         if b is None: rusak.append((m, "tombol tak ada")); continue
         b.click(); at2.run()
         if at2.exception: rusak.append((m, str(at2.exception)[:150]))
-    cek(f"D5 tombol Panduan Halaman Ini bekerja di semua halaman {peran}", not rusak, rusak)
+    cek(f"D5 ikon ? Panduan Halaman Ini bekerja di semua halaman {peran}", not rusak, rusak)
+    cek(f"D5b tombol besar Notifikasi/Panduan Halaman Ini di atas halaman sudah tidak ada ({peran})", tombol(at2, "Panduan Halaman Ini") is None and not any(b.key == "bel_notif" or str(b.label).startswith("Notifikasi") for b in at2.button))
 
 # panduan Pengepul tidak membocorkan info internal
 import json as _j
