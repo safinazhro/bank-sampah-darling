@@ -29,7 +29,6 @@ Disusun oleh **Kelompok 11**.
 | 2 | Nakeisha Aulia Zahra | 52250023 |
 | 3 | Jihan Ramadhani Deandri | 52250024 |
 | 4 | Naila Syahrani Putri | 52250070 |
-| 5 | Dameria Adelina Simarmata | 52250071 |
 
 **Mitra:** Bank Sampah Darling Berseri, Perum Griya Hegar Asri, Cikarang Pusat,
 Kabupaten Bekasi, Jawa Barat (narasumber: Pak Aris, Pengurus).
