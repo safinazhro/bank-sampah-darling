@@ -310,6 +310,43 @@ def new_db():
     return dict(types=[dict(nama=n, satuan=s, harga=h, aktif=True) for n, s, h in JENIS0], hist=[], users=[], dep=[], wd=[], sales=[], exp=[], seq=0)
 
 
+# ---------- Nomor Nasabah (penambahan): identitas unik, otomatis, permanen; format NSB-0001 ----------
+_RE_NOMOR = re.compile(r"^NSB-(\d{4,})$")
+
+
+def _no_int(n):
+    m = _RE_NOMOR.match(n) if isinstance(n, str) else None
+    return int(m.group(1)) if m else 0
+
+
+def nomor_baru(db):
+    """Nomor berikutnya. Penghitung db['nomor_seq'] hanya naik, jadi nomor tidak pernah dipakai ulang."""
+    seq = max([db.get("nomor_seq", 0)] + [_no_int(u.get("nomor")) for u in db["users"]]) + 1
+    db["nomor_seq"] = seq
+    return f"NSB-{seq:04d}"
+
+
+def pastikan_nomor(db):
+    """Beri Nomor Nasabah kepada setiap Nasabah yang belum punya (urutan sesuai urutan pendaftaran).
+    Aman dipanggil berulang: nomor yang sudah ada tidak diubah, dan nomor ganda/tidak sah (jika ada) diganti nomor baru untuk yang belakangan."""
+    pakai, sah = set(), set()
+    for u in db["users"]:
+        n = u.get("nomor")
+        if _no_int(n) and n not in pakai:
+            pakai.add(n)
+            sah.add(id(u))
+    ubah = False
+    for u in db["users"]:
+        if u.get("peran") == "Nasabah" and id(u) not in sah:
+            u["nomor"] = nomor_baru(db)
+            ubah = True
+    mx = max([db.get("nomor_seq", 0)] + [_no_int(n) for n in pakai])
+    if mx != db.get("nomor_seq", 0):
+        db["nomor_seq"] = mx
+        ubah = True
+    return ubah
+
+
 def _db_url():
     """Alamat database Postgres (Neon). Kosong = pakai SQLite lokal."""
     u = os.environ.get("DATABASE_URL")
@@ -352,6 +389,8 @@ ST = _store(DB_PATH, DB_URL)
 D = ST["db"]  # satu data bersama untuk semua pengguna dan semua sesi
 D.setdefault("wr", [])  # pengajuan penarikan saldo
 D.setdefault("pengaturan", {"wa": ""})
+with ST["lock"]:
+    pastikan_nomor(D)  # Nasabah lama otomatis mendapat Nomor Nasabah; yang sudah punya tidak diubah
 
 
 def _pg_simpan(txt):
@@ -449,6 +488,20 @@ def nasabah_aktif(): return [u for u in D["users"] if u["peran"] == "Nasabah" an
 def catat(d, teks): d["log"].append(f"{now()} · {teks}")
 
 
+def no_nsb(email):
+    """Nomor Nasabah milik akun dengan email ini (dicari dari data pengguna, jadi selalu sesuai pemilik transaksi)."""
+    u = next((x for x in D["users"] if x["email"] == email), None)
+    return (u or {}).get("nomor") or ""
+
+
+def nm_no(email, nama):
+    n = no_nsb(email)
+    return f"{nama} ({n})" if n else nama
+
+
+def label_nsb(u): return f'{u["nama"]} · {u.get("nomor") or "-"}'
+
+
 def tabel_items(items):
     return pd.DataFrame([dict(Jenis=i["jenis"], Jumlah=f'{fmt(i["jml"])} {i["satuan"]}', Harga=rp(i["harga"]), Subtotal=rp(i["jml"] * i["harga"])) for i in items])
 
@@ -529,7 +582,7 @@ def form_rows(ctx, dep=None):
     if dup:
         st.warning("Ada jenis sampah yang dipilih dua kali. Gabungkan jumlahnya jadi satu baris.")
     a, b, _ = st.columns([2, 2, 4])
-    if a.button("Tambah baris", icon=":material/add:", key=f"add{ctx}"):
+    if a.button("Tambah Item", icon=":material/add:", key=f"add{ctx}"):
         add_row(key, None)
         st.rerun()
     if b.button("Jenis baru", icon=":material/add_circle:", key=f"jb{ctx}"):
@@ -617,8 +670,8 @@ def pg_beranda():
     else:
         st.markdown(f'<div class="es">{ico("chart")}<b>Belum ada transaksi pada periode ini</b><p>Grafik berat setoran dan komposisi jenis sampah akan muncul di sini setelah ada setoran yang disetujui. Coba pilih periode lain di atas.</p></div>', unsafe_allow_html=True)
     b1, b2 = st.columns([3, 2])
-    ev = [(x["tgl"], f'Setoran {x["metode"].lower()} · {x["nama"]}', total(x["items"]), x["status"]) for x in D["dep"] if x["status"] != "Dibatalkan"]
-    ev += [(w["tgl"], f'Penarikan · {w["nama"]}', w["jumlah"], "Selesai") for w in D["wd"]]
+    ev = [(x["tgl"], f'Setoran {x["metode"].lower()} · {nm_no(x["email"], x["nama"])}', total(x["items"]), x["status"]) for x in D["dep"] if x["status"] != "Dibatalkan"]
+    ev += [(w["tgl"], f'Penarikan · {nm_no(w["email"], w["nama"])}', w["jumlah"], "Selesai") for w in D["wd"]]
     ev += [(x["tgl"], f'Penjualan · {x["pengepul"]}', total(x["items"]), "Aktif") for x in aktif_sales()]
     ev += [(e["tgl"], f'Pengeluaran · {e["kategori"]}', e["jumlah"], "Tercatat") for e in D["exp"]]
     with b1:
@@ -631,7 +684,7 @@ def pg_beranda():
     with b2:
         st.markdown('<div class="sec"><b>Menunggu Persetujuan</b></div>', unsafe_allow_html=True)
         if wait:
-            tr = "".join(f'<tr><td>{x["nama"]}</td><td>{tgl(x["tgl"])}</td><td class="r">{rp(total(x["items"]))}</td></tr>' for x in reversed(wait[-4:]))
+            tr = "".join(f'<tr><td>{nm_no(x["email"], x["nama"])}</td><td>{tgl(x["tgl"])}</td><td class="r">{rp(total(x["items"]))}</td></tr>' for x in reversed(wait[-4:]))
             st.markdown(f'<div class="tw"><table class="tbl"><tr><th>Nasabah</th><th>Tanggal</th><th class="r">Total</th></tr>{tr}</table></div>', unsafe_allow_html=True)
             st.button("Kelola setoran", on_click=go, args=("Kelola Setoran",))
         else:
@@ -654,7 +707,7 @@ def pg_input():
     S.setdefault("tok", secrets.token_hex(8))
     d = next((x for x in D["dep"] if x["id"] == S.get("terakhir")), None)
     if d:
-        st.success(f"Transaksi #{d['id']} tersimpan: {d['nama']} · {rp(total(d['items']))} · {d['metode']} · {d['status']}")
+        st.success(f"Transaksi #{d['id']} tersimpan: {nm_no(d['email'], d['nama'])} · {rp(total(d['items']))} · {d['metode']} · {d['status']}")
         st.dataframe(tabel_items(d["items"]), hide_index=True, width="stretch")
         if d["status"] == "Menunggu":
             st.info("Menunggu persetujuan nasabah lewat akunnya. Saldo dan stok belum bertambah.")
@@ -670,7 +723,7 @@ def pg_input():
     if not nas:
         st.info("Belum ada nasabah. Buat akun nasabah di menu Data Pengguna.")
         return
-    nm = st.selectbox("Nasabah yang dilayani", [u["nama"] for u in nas])
+    em_pilih = st.selectbox("Nasabah yang dilayani", [u["email"] for u in nas], format_func=lambda e: label_nsb(next(u for u in nas if u["email"] == e)))
     metode = st.radio("Metode", ["Tabung", "Tunai"], horizontal=True)
     st.markdown("**Rincian sampah**")
     items, ok = form_rows("new")
@@ -681,7 +734,7 @@ def pg_input():
     setuju = st.checkbox("Rincian sudah ditunjukkan dan nasabah menyatakan setuju") if langsung else True
     if st.button("Simpan & Setujui" if langsung else "Simpan & Kirim ke Nasabah", type="primary", disabled=not ok or not setuju):
         dup = next((x for x in D["dep"] if x.get("tok") == S.tok), None)
-        S.terakhir = dup["id"] if dup else simpan_setoran(next(u for u in nas if u["nama"] == nm), items, metode, langsung)["id"]
+        S.terakhir = dup["id"] if dup else simpan_setoran(next(u for u in nas if u["email"] == em_pilih), items, metode, langsung)["id"]
         st.rerun()
 
 
@@ -690,7 +743,7 @@ def pg_kelola():
     eid = S.get("edit_id")
     if eid:
         d = next(x for x in D["dep"] if x["id"] == eid)
-        st.subheader(f"Edit setoran {d['nama']} · {tgl(d['tgl'])}")
+        st.subheader(f"Edit setoran {nm_no(d['email'], d['nama'])} · {tgl(d['tgl'])}")
         items, ok = form_rows(f"e{eid}", d)
         st.markdown(f'<div class="net"><span>Total baru</span><b>{rp(total(items))}</b></div>', unsafe_allow_html=True)
         a, b, _ = st.columns([2, 1, 3])
@@ -710,7 +763,7 @@ def pg_kelola():
     if not data:
         st.info("Belum ada setoran.")
     for d in data:
-        with st.expander(f'{tgl(d["tgl"])} · {d["nama"]} · {rp(total(d["items"]))} · {d["metode"]} · {d["status"]}'):
+        with st.expander(f'{tgl(d["tgl"])} · {nm_no(d["email"], d["nama"])} · {rp(total(d["items"]))} · {d["metode"]} · {d["status"]}'):
             st.markdown(pill(d["status"]) + f' versi {d["ver"]}', unsafe_allow_html=True)
             st.dataframe(tabel_items(d["items"]), hide_index=True, width="stretch")
             if d["sold"]:
@@ -733,10 +786,16 @@ def pg_nasabah():
     if not nas:
         st.info("Belum ada nasabah. Daftarkan di menu Data Pengguna.")
         return
-    st.dataframe(pd.DataFrame([dict(Nama=u["nama"], Email=u["email"], Saldo=rp(saldo(u["email"]))) for u in nas]), hide_index=True, width="stretch")
-    nm = st.selectbox("Lihat riwayat", [u["nama"] for u in nas])
-    em = next(u["email"] for u in nas if u["nama"] == nm)
-    st.markdown(kartu(f"Saldo {nm}", rp(saldo(em))), unsafe_allow_html=True)
+    cr = st.text_input("Cari nasabah (nama atau Nomor Nasabah)", key="cari_nasabah").strip().lower()
+    if cr:
+        nas = [u for u in nas if cr in u["nama"].lower() or cr in (u.get("nomor") or "").lower()]
+        if not nas:
+            st.info("Tidak ada nasabah yang cocok dengan pencarian.")
+            return
+    st.dataframe(pd.DataFrame([{"Nomor Nasabah": u.get("nomor") or "-", "Nama": u["nama"], "Email": u["email"], "Saldo": rp(saldo(u["email"]))} for u in nas]), hide_index=True, width="stretch")
+    em = st.selectbox("Lihat riwayat", [u["email"] for u in nas], format_func=lambda e: label_nsb(next(u for u in nas if u["email"] == e)))
+    nm = next(u["nama"] for u in nas if u["email"] == em)
+    st.markdown(kartu(f"Saldo {nm} ({no_nsb(em) or '-'})", rp(saldo(em))), unsafe_allow_html=True)
     rows = [dict(Tanggal=tgl(d["tgl"]), Jenis="Setoran " + d["metode"], Rp=rp(total(d["items"])), Status=d["status"]) for d in D["dep"] if d["email"] == em]
     rows += [dict(Tanggal=tgl(w["tgl"]), Jenis="Penarikan", Rp=rp(w["jumlah"]), Status="Selesai") for w in D["wd"] if w["email"] == em]
     if rows:
@@ -765,8 +824,12 @@ def norm_wa(x):
 def wa_link(nomor, teks): return "https://wa.me/" + nomor + "?" + urllib.parse.urlencode({"text": teks}, quote_via=urllib.parse.quote)
 
 
-def pesan_wa(nama, nominal):
-    return (f"Assalamu'alaikum, saya {nama}. Saya ingin melakukan penarikan saldo Bank Sampah Darling Berseri sebesar {rp(nominal)}. "
+def pesan_wa(nama, nominal, nomor=""):
+    return ("Assalamu'alaikum, Pengurus Bank Sampah Darling Berseri.\n\n"
+            "Saya ingin mengajukan penarikan saldo dengan informasi berikut:\n"
+            f"Nama Nasabah: {nama}\n"
+            + (f"Nomor Nasabah: {nomor}\n" if nomor else "")
+            + f"Jumlah Penarikan: {rp(nominal)}\n\n"
             "Mohon informasi mengenai waktu pengambilan saldo. Terima kasih.")
 
 
@@ -849,7 +912,7 @@ def ket_wr(r):
 
 
 def tabel_wr(rows, nasabah=True):
-    return pd.DataFrame([{**({"Nasabah": r["nama"]} if nasabah else {}), "Diajukan": wkt(r["diajukan"]), "Nominal": rp(r["jumlah"]), "Status": r["status"],
+    return pd.DataFrame([{**({"Nomor Nasabah": no_nsb(r["email"]) or "-", "Nasabah": r["nama"]} if nasabah else {}), "Diajukan": wkt(r["diajukan"]), "Nominal": rp(r["jumlah"]), "Status": r["status"],
                           "Dibayar": wkt(r["dibayar_pada"]) or "-", "Keterangan": ket_wr(r)} for r in sorted(rows, key=lambda r: r["id"], reverse=True)])
 
 
@@ -862,7 +925,7 @@ def notif_wr():
     proses = [r for r in D["wr"] if r["status"] in ("Disetujui", "Menunggu Pengambilan")]
     if not (baru or proses):
         return
-    tr = "".join(f'<tr><td>{r["nama"]}</td><td class="r">{rp(r["jumlah"])}</td><td>{wkt(r["diajukan"])}</td><td class="r">{rp(saldo(r["email"]))}</td><td>{pill(r["status"])}</td></tr>' for r in (baru + proses)[:4])
+    tr = "".join(f'<tr><td>{nm_no(r["email"], r["nama"])}</td><td class="r">{rp(r["jumlah"])}</td><td>{wkt(r["diajukan"])}</td><td class="r">{rp(saldo(r["email"]))}</td><td>{pill(r["status"])}</td></tr>' for r in (baru + proses)[:4])
     st.markdown(f'<div class="notice"><b>Pengajuan penarikan saldo:</b> {len(baru)} menunggu konfirmasi, {len(proses)} menunggu pembayaran.'
                 f'<div class="tw"><table class="tbl"><tr><th>Nasabah</th><th class="r">Nominal</th><th>Diajukan</th><th class="r">Saldo tersedia</th><th>Status</th></tr>{tr}</table></div></div>', unsafe_allow_html=True)
     if st.button("Buka pengajuan penarikan", key="notif_buka"):
@@ -880,7 +943,7 @@ def status_wr(email):
 def kartu_wr(r):
     i = r["id"]
     with st.container(border=True, key=f"wrq{i}"):
-        st.markdown(f'**{r["nama"]}** · {rp(r["jumlah"])} ' + pill(r["status"]), unsafe_allow_html=True)
+        st.markdown(f'**{r["nama"]}**' + (f' · {no_nsb(r["email"])}' if no_nsb(r["email"]) else "") + f' · {rp(r["jumlah"])} ' + pill(r["status"]), unsafe_allow_html=True)
         st.caption(f'Diajukan {wkt(r["diajukan"])} · saldo nasabah saat ini {rp(saldo(r["email"]))}' + (f' · jadwal: {r["jadwal"]}' if r["jadwal"] else ""))
         if r["status"] == "Menunggu Konfirmasi":
             if st.button("Setujui pengajuan", key=f"wrs{i}", type="primary"):
@@ -901,7 +964,7 @@ def kartu_wr(r):
             st.rerun()
         hp = cari_any(r["email"]).get("hp", "")
         if hp:
-            isi = f"Assalamu'alaikum {r['nama']}, pengajuan penarikan saldo Anda sebesar {rp(r['jumlah'])} di Bank Sampah Darling Berseri berstatus: {r['status']}." + (f" Jadwal pengambilan: {r['jadwal']}." if r["jadwal"] else "")
+            isi = f"Assalamu'alaikum {r['nama']}" + (f" (Nomor Nasabah: {no_nsb(r['email'])})" if no_nsb(r["email"]) else "") + f", pengajuan penarikan saldo Anda sebesar {rp(r['jumlah'])} di Bank Sampah Darling Berseri berstatus: {r['status']}." + (f" Jadwal pengambilan: {r['jadwal']}." if r["jadwal"] else "")
             st.link_button("Hubungi nasabah via WhatsApp", wa_link(hp, isi))
         else:
             st.caption("Nomor WhatsApp nasabah belum diisi (isi di menu Data Pengguna).")
@@ -921,8 +984,8 @@ def pg_tarik():
     if not nas:
         st.info("Belum ada nasabah.")
         return
-    nm = st.selectbox("Nasabah", [u["nama"] for u in nas])
-    em = next(u["email"] for u in nas if u["nama"] == nm)
+    em = st.selectbox("Nasabah", [u["email"] for u in nas], format_func=lambda e: label_nsb(next(u for u in nas if u["email"] == e)))
+    nm = next(u["nama"] for u in nas if u["email"] == em)
     st.markdown(grid([("Saldo saat ini", rp(saldo(em))), ("Saldo tersedia (tanpa pengajuan berjalan)", rp(saldo_tersedia(em)))]), unsafe_allow_html=True)
     j = st.number_input("Jumlah diambil (Rp)", min_value=0, step=1000)
     if st.button("Proses penarikan", type="primary"):
@@ -940,7 +1003,7 @@ def pg_tarik():
         st.caption("Belum ada pengajuan dari nasabah.")
     st.markdown('<div class="sec"><b>Riwayat penarikan</b></div>', unsafe_allow_html=True)
     if D["wd"]:
-        st.dataframe(pd.DataFrame([dict(Waktu=wkt(w["waktu"]), Nasabah=w["nama"], Jumlah=rp(w["jumlah"]), Diproses=w["oleh"], Sumber=f"Pengajuan #{w['wr']}" if w.get("wr") else "Langsung") for w in reversed(D["wd"])]), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame([{"Waktu": wkt(w["waktu"]), "Nomor Nasabah": no_nsb(w["email"]) or "-", "Nasabah": w["nama"], "Jumlah": rp(w["jumlah"]), "Diproses": w["oleh"], "Sumber": f"Pengajuan #{w['wr']}" if w.get("wr") else "Langsung"} for w in reversed(D["wd"])]), hide_index=True, width="stretch")
     else:
         st.caption("Belum ada penarikan.")
 
@@ -1076,7 +1139,7 @@ def ganti_pw_form(paksa=False):
 
 def pg_pengguna():
     head("Data Pengguna")
-    st.dataframe(pd.DataFrame([dict(Nama=u["nama"], Email=u["email"], Peran=u["peran"], Status="Aktif" if u["aktif"] else "Nonaktif",
+    st.dataframe(pd.DataFrame([{"Nomor Nasabah": u.get("nomor") or "-"} | dict(Nama=u["nama"], Email=u["email"], Peran=u["peran"], Status="Aktif" if u["aktif"] else "Nonaktif",
                                     Login="Bisa login" if u.get("pw") else "Tanpa akun login") for u in D["users"]]), hide_index=True, width="stretch")
     if S.get("pw_tampil"):
         e, p = S.pop("pw_tampil")
@@ -1092,7 +1155,7 @@ def pg_pengguna():
                 st.error("Nama kosong, email tidak valid, atau email sudah terdaftar.")
             else:
                 pw = pw_baru()
-                D["users"].append(dict(email=e.strip().lower(), nama=n.strip(), peran=p, aktif=True, pw=hash_pw(pw), wajib_ganti=True, hp=norm_wa(hp_in)))
+                D["users"].append(dict(email=e.strip().lower(), nama=n.strip(), peran=p, aktif=True, pw=hash_pw(pw), wajib_ganti=True, hp=norm_wa(hp_in), **({"nomor": nomor_baru(D)} if p == "Nasabah" else {})))
                 S.pw_tampil = (e.strip().lower(), pw)
                 st.rerun()
     lain = [u["email"] for u in D["users"] if u["email"] != CU["email"]]
@@ -1130,7 +1193,7 @@ def cari_any(email): return next(u for u in D["users"] if u["email"] == email)
 
 def lap(kind, a, b):
     if kind == "Pembelian dari nasabah":
-        r = [dict(Tanggal=d["tgl"], Nasabah=d["nama"], Metode=d["metode"], Jenis=i["jenis"], Satuan=i["satuan"], Jumlah=i["jml"], Harga=i["harga"], Total=i["jml"] * i["harga"]) for d in ok_dep() if inr(d["tgl"], a, b) for i in d["items"]]
+        r = [dict(Tanggal=d["tgl"], Nasabah=d["nama"], Nomor_Nasabah=no_nsb(d["email"]), Metode=d["metode"], Jenis=i["jenis"], Satuan=i["satuan"], Jumlah=i["jml"], Harga=i["harga"], Total=i["jml"] * i["harga"]) for d in ok_dep() if inr(d["tgl"], a, b) for i in d["items"]]
     elif kind == "Penjualan ke pengepul":
         r = [dict(Tanggal=s["tgl"], Pengepul=s["pengepul"], Jenis=i["jenis"], Satuan=i["satuan"], Berat=i["jml"], Harga=i["harga"], Jumlah=i["jml"] * i["harga"]) for s in aktif_sales() if inr(s["tgl"], a, b) for i in s["items"]]
     elif kind == "Pengeluaran":
@@ -1139,9 +1202,9 @@ def lap(kind, a, b):
         be, ju, ou, ne = netkas(a, b)
         r = [dict(Komponen="Penjualan ke pengepul", Rupiah=ju), dict(Komponen="Pembelian dari nasabah", Rupiah=be), dict(Komponen="Pengeluaran operasional", Rupiah=ou), dict(Komponen="Net kas", Rupiah=ne)]
     elif kind == "Penarikan saldo":
-        r = [dict(Tanggal=w["tgl"], Nasabah=w["nama"], Jumlah=w["jumlah"], Diproses_oleh=w["oleh"], Sumber=f"Pengajuan #{w['wr']}" if w.get("wr") else "Langsung") for w in D["wd"] if inr(w["tgl"], a, b)]
+        r = [dict(Tanggal=w["tgl"], Nasabah=w["nama"], Nomor_Nasabah=no_nsb(w["email"]), Jumlah=w["jumlah"], Diproses_oleh=w["oleh"], Sumber=f"Pengajuan #{w['wr']}" if w.get("wr") else "Langsung") for w in D["wd"] if inr(w["tgl"], a, b)]
     elif kind == "Saldo nasabah":
-        r = [dict(Nasabah=u["nama"], Saldo=saldo(u["email"])) for u in nasabah_aktif()]
+        r = [dict(Nasabah=u["nama"], Nomor_Nasabah=u.get("nomor", ""), Saldo=saldo(u["email"])) for u in nasabah_aktif()]
     else:
         r = [dict(Jenis=j, Satuan=tipe(j)["satuan"], Perkiraan_stok=v) for j, v in stok().items()]
     return pd.DataFrame(r)
@@ -1299,8 +1362,14 @@ def n_setuju():
                 setujui(d["id"])
 
 
+def ket_nomor():
+    if CU.get("nomor"):
+        st.caption(f"Nomor Nasabah: {CU['nomor']}")
+
+
 def n_riwayat():
     head("Riwayat Setoran")
+    ket_nomor()
     t = hari_ini()
     f = st.selectbox("Periode", ["Semua", "Bulan ini", "30 hari terakhir"])
     a = {"Semua": date.min, "Bulan ini": t.replace(day=1), "30 hari terakhir": t - timedelta(days=30)}[f]
@@ -1336,13 +1405,14 @@ def bagian_tarik_saldo():
             st.markdown("**Pilihan B · Hubungi pengurus via WhatsApp**")
             st.caption("Membuka WhatsApp dengan pesan yang sudah terisi. Pesan WhatsApp tidak otomatis tercatat di aplikasi, pengurus yang mencatatnya.")
             wa = D["pengaturan"].get("wa", "")
-            st.link_button("Hubungi Pengurus via WhatsApp", wa_link(wa, pesan_wa(CU["nama"], nom)) if wa else "https://wa.me/", disabled=not wa or nom <= 0)
+            st.link_button("Hubungi Pengurus via WhatsApp", wa_link(wa, pesan_wa(CU["nama"], nom, CU.get("nomor", ""))) if wa else "https://wa.me/", disabled=not wa or nom <= 0)
             if not wa:
                 st.caption("Nomor WhatsApp pengurus belum diatur.")
 
 
 def n_saldo():
     head("Saldo Saya")
+    ket_nomor()
     st.markdown(f'<div class="net"><div class="nt"><span>Saldo Tabungan Saya</span></div><b>{rp(saldo(CU["email"]))}</b><small>Saldo bertambah dari setoran Tabung yang sudah disetujui</small></div>', unsafe_allow_html=True)
     rows = [(d["tgl"], f"Setoran tabung #{d['id']}", total(d["items"])) for d in mine() if d["status"] == "Disetujui" and d["metode"] == "Tabung"]
     rows += [(w["tgl"], "Penarikan", -w["jumlah"]) for w in mine_wd()]
@@ -1356,6 +1426,7 @@ def n_saldo():
 
 def n_tarik():
     head("Riwayat Penarikan")
+    ket_nomor()
     wd, rq = mine_wd(), [r for r in D["wr"] if r["email"] == CU["email"]]
     st.markdown(grid([("Total pernah ditarik", rp(sum(w["jumlah"] for w in wd))), ("Jumlah penarikan", len(wd)), ("Pengajuan berjalan", len(wr_open(CU["email"])))]), unsafe_allow_html=True)
     status_wr(CU["email"])
@@ -1373,7 +1444,7 @@ def n_tarik():
 
 def profil():
     head("Profil Saya")
-    st.markdown(grid([("Nama", CU["nama"]), ("Email", CU["email"]), ("Peran", CU["peran"])]), unsafe_allow_html=True)
+    st.markdown(grid([("Nama", CU["nama"])] + ([("Nomor Nasabah", CU.get("nomor") or "-")] if CU["peran"] == "Nasabah" else []) + [("Email", CU["email"]), ("Peran", CU["peran"])]), unsafe_allow_html=True)
     st.caption("Data profil dikelola pengurus. Hubungi pengurus untuk mengubah nama atau email.")
     st.subheader("Ganti kata sandi")
     ganti_pw_form()
@@ -1642,7 +1713,7 @@ def pg_atur_demo():
 
 def profil_demo():
     head("Profil Saya")
-    st.markdown(grid([("Nama", CU["nama"]), ("Peran", CU["peran"]), ("Jenis akun", "Akun Demo")]), unsafe_allow_html=True)
+    st.markdown(grid([("Nama", CU["nama"])] + ([("Nomor Nasabah", CU.get("nomor") or "-")] if CU["peran"] == "Nasabah" else []) + [("Peran", CU["peran"]), ("Jenis akun", "Akun Demo")]), unsafe_allow_html=True)
     st.caption("Akun Demo tidak memiliki email dan kata sandi, jadi penggantian kata sandi dinonaktifkan.")
 
 
@@ -1805,7 +1876,7 @@ def _hasilkan(lama, baru):
             tambah(d["email"], "selesai", "receipt_long", "Setoran dicatat dan disetujui", f"Setoran #{did} senilai {nilai} ({d['metode']}) sudah dicatat dan disetujui di lokasi.", "Riwayat Setoran", kunci)
         elif status == "Disetujui" and ls == "Menunggu":
             for e in pengurus:
-                tambah(e, "selesai", "task_alt", "Setoran disetujui nasabah", f"{d['nama']} menyetujui setoran #{did} senilai {nilai} ({d['metode']}).", "Kelola Setoran", kunci)
+                tambah(e, "selesai", "task_alt", "Setoran disetujui nasabah", f"{nm_no(d['email'], d['nama'])} menyetujui setoran #{did} senilai {nilai} ({d['metode']}).", "Kelola Setoran", kunci)
         elif status == "Menunggu" and ls is not None and (ls != "Menunggu" or lv != ver):
             tambah(d["email"], "tindakan", "edit_note", "Setoran diubah, periksa ulang", f"Setoran #{did} diubah Pengurus (kini {nilai}). Mohon periksa dan setujui ulang.", "Persetujuan Setoran", kunci)
         elif status == "Dibatalkan" and ls is not None:
@@ -1819,7 +1890,7 @@ def _hasilkan(lama, baru):
         nilai, kunci = rp(r["jumlah"]), f"wr:{wid}:{s}"
         if wid not in lama["wr"]:
             for e in pengurus:
-                tambah(e, "tindakan", "payments", "Pengajuan penarikan saldo", f"{r['nama']} mengajukan penarikan {nilai}. Saldo nasabah saat ini {rp(saldo(r['email']))}.", "Penarikan Saldo", kunci)
+                tambah(e, "tindakan", "payments", "Pengajuan penarikan saldo", f"{nm_no(r['email'], r['nama'])} mengajukan penarikan {nilai}. Saldo nasabah saat ini {rp(saldo(r['email']))}.", "Penarikan Saldo", kunci)
             tambah(r["email"], "info", "payments", "Pengajuan penarikan terkirim", f"Pengajuan penarikan {nilai} menunggu konfirmasi Pengurus. Saldo belum berkurang.", "Riwayat Penarikan", kunci)
         elif status == "Disetujui":
             tambah(r["email"], "info", "payments", "Pengajuan penarikan disetujui", f"Pengajuan {nilai} disetujui. Pengurus akan menentukan jadwal pengambilan.", "Riwayat Penarikan", kunci)
@@ -1984,6 +2055,7 @@ if MODE_DEMO:
     if D is ST["db"]:
         st.stop()
     _jaga_akun_demo()
+    pastikan_nomor(D)  # data demo juga mendapat Nomor Nasabah (hanya di data simulasi sesi ini)
 CU = masuk()
 if not CU:
     login_page_demo()

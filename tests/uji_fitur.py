@@ -186,7 +186,7 @@ cek("C14 halaman Penjualan Pengepul demo menampilkan form (stok ada)", yakin is 
 
 # input setoran lewat akun nasabah (simulasi)
 at = pilih_menu(at, "Input Setoran")
-cek("C15 Input Setoran demo: daftar nasabah dummy", any("Nasabah Demo" in (s.options or []) or "Budi Contoh" in (s.options or []) for s in at.selectbox), [s.options for s in at.selectbox])
+cek("C15 Input Setoran demo: daftar nasabah dummy", any(any(o.startswith("Nasabah Demo") or o.startswith("Budi Contoh") for o in (s.options or [])) for s in at.selectbox), [s.options for s in at.selectbox])
 
 # pengepul
 at = ganti_peran(at, "Pengepul")
@@ -284,7 +284,7 @@ cek("F3 pengguna asli dengan sisa penanda demo tetap memakai data asli", "Pengur
 d = baru(); tombol(d, "Masuk sebagai Demo").click(); d.run()
 d = pilih_menu(d, "Input Setoran")
 sels = list(d.selectbox)
-sels[0].select("Siti Contoh"); d.run()
+sels[0].select("siti@contoh.demo"); d.run()  # pilihan Nasabah kini berdasarkan email internal (label: nama + Nomor Nasabah)
 sels = list(d.selectbox); sels[1].select("Besi"); d.run()
 nums = list(d.number_input); nums[0].set_value(5.0); d.run()
 next(r for r in d.radio if r.label == "Persetujuan nasabah").set_value("Nasabah setuju lewat akunnya"); d.run()
