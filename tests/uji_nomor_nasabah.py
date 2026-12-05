@@ -290,7 +290,7 @@ cek("8.2 Pengepul tetap hanya punya menu Pengepul (hak akses tidak berubah)", [o
 at = sesi(A)
 cek("8.3 Nasabah tetap tidak punya menu Pengurus", not any(("Input Setoran" in o or "Data Pengguna" in o) for o in at.sidebar.radio[0].options))
 at = sesi(None)
-cek("8.4 tanpa login tetap tampil halaman login", any(b.label == "Pengurus" for b in at.button) and not at.exception)
+cek("8.4 tanpa login tampil halaman awal (Intro), bukan dashboard", any(b.label == "Masuk ke Aplikasi" for b in at.button) and not at.sidebar.radio and not at.exception)
 
 # Laporan
 tulis_db(data_lama())
@@ -305,6 +305,7 @@ cek("8.5 Laporan 'Saldo nasabah' membedakan dua nama sama lewat Nomor_Nasabah", 
 # ======================================================================
 tulis_db(data_lama()); prod_sebelum = baca_db()
 at = AppTest.from_file(APP, default_timeout=120).run()
+next(b for b in at.button if b.label == "Masuk ke Aplikasi").click(); at.run()  # penyesuaian alur Intro
 next(b for b in at.button if b.label == "Masuk sebagai Demo").click(); at.run()
 at = menu(at, "Nasabah")
 tb = at.dataframe[0].value

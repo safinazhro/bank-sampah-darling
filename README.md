@@ -104,6 +104,8 @@ Berkas `secrets.toml` tidak boleh diunggah ke GitHub.
 - `panduan.py`: isi Panduan Penggunaan (per peran dan per halaman)
 - `tests/uji_fitur.py`: uji fungsional (fitur lama, Mode Demo, Panduan)
 - `tests/uji_notifikasi.py`: uji Sistem Notifikasi dengan beberapa akun sekaligus
+- `tests/uji_nomor_nasabah.py`: uji Nomor Nasabah
+- `tests/uji_whatsapp_landing.py`: uji Nomor WhatsApp di Profil Saya dan halaman Intro / pilihan jenis akun
 - `requirements.txt`: daftar pustaka
 - `assets/`: logo aplikasi EcoLedger Darling
 - `.streamlit/`: pengaturan tema dan contoh pengaturan rahasia
@@ -118,7 +120,23 @@ Berkas `secrets.toml` tidak boleh diunggah ke GitHub.
 - Informasi koneksi database disimpan di Secrets Streamlit, bukan di repository.
 - Data pada tahap pengujian berupa data contoh agar data pribadi nasabah terlindungi.
 
+## Halaman Intro dan Alur Masuk
+Saat alamat aplikasi dibuka, yang tampil lebih dulu adalah **halaman Intro** (landing page) yang memperkenalkan EcoLedger Darling. Halaman ini publik dan tidak menampilkan data pribadi, saldo, transaksi, atau informasi internal.
+
+Alur: **Intro → Masuk ke Aplikasi → Pilih jenis akun (Pengurus / Nasabah / Pengepul) → Login sesuai jenis akun → Dashboard sesuai hak akses**.
+- Login memakai sistem autentikasi yang sama seperti sebelumnya; tidak ada pendaftaran bebas (akun dibuat Pengurus).
+- Jika jenis akun yang dipilih tidak sesuai dengan akun, login ditolak dengan pesan yang jelas tanpa membuka data akun.
+- Setelah **Keluar**, pengguna kembali ke halaman Intro.
+
+## Nomor WhatsApp di Profil Saya
+Nasabah dan Pengepul dapat melihat dan mengubah **nomor WhatsApp milik sendiri** di menu **Profil Saya** (**Edit Nomor WhatsApp** → **Simpan** / **Batal**).
+- Nomor divalidasi (nomor seluler Indonesia: 08..., 628..., atau +62...; tanpa huruf) dan ditulis ke database sebelum dinyatakan berhasil. Jika penyimpanan gagal, pesan kesalahan tampil dan nomor lama tetap berlaku.
+- Nomor disimpan di satu tempat (data akun), sehingga fitur yang memakainya otomatis memakai nomor terbaru, misalnya tombol **Hubungi nasabah via WhatsApp** pada menu Penarikan Saldo (Pengurus).
+- Setiap pengguna hanya bisa mengubah nomornya sendiri. Pengurus tetap dapat mengisi nomor pengguna lain di menu Data Pengguna.
+- Di Mode Demo, perubahan nomor hanya berlaku di sesi demo.
+
 ## Mode Demo
+Tombol **Masuk sebagai Demo** tersedia di halaman pilihan jenis akun dan di halaman login (setelah klik **Masuk ke Aplikasi**).
 Di halaman login tersedia tombol **Masuk sebagai Demo** (tanpa email, kata sandi, atau pendaftaran).
 - Memakai data simulasi yang dibuat baru untuk setiap sesi, terpisah dari data asli. Data asli tidak dibaca dan tidak ditulis oleh sesi demo.
 - Pengguna dapat berpindah tampilan **Pengurus / Nasabah / Pengepul** lewat pilihan *Lihat tampilan sebagai* di bagian atas halaman, mencoba setoran, persetujuan, penarikan, dan penjualan, lalu melihat dashboard dan laporan.
@@ -137,4 +155,4 @@ Menu **Notifikasi** (tepat di bawah Beranda, dengan ikon lonceng dan angka belum
 - Notifikasi dibuat otomatis dari aktivitas yang benar-benar berhasil tersimpan, tersimpan permanen di database yang sama, dan hanya terlihat oleh penerimanya.
 
 ## Menjalankan Uji
-`python tests/uji_fitur.py` dan `python tests/uji_notifikasi.py` (memakai SQLite sementara, tidak menyentuh data asli).
+`python tests/uji_fitur.py`, `python tests/uji_notifikasi.py`, `python tests/uji_nomor_nasabah.py`, dan `python tests/uji_whatsapp_landing.py` (memakai SQLite sementara, tidak menyentuh data asli).

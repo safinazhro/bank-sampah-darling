@@ -962,12 +962,12 @@ def kartu_wr(r):
         if st.button("Tolak pengajuan", key=f"wrt{i}"):
             proses_wr(i, "tolak", alasan=al)
             st.rerun()
-        hp = cari_any(r["email"]).get("hp", "")
+        hp = norm_wa(cari_any(r["email"]).get("hp", ""))  # selalu dibaca dari profil terbaru; nomor tidak valid dianggap belum diisi
         if hp:
             isi = f"Assalamu'alaikum {r['nama']}" + (f" (Nomor Nasabah: {no_nsb(r['email'])})" if no_nsb(r["email"]) else "") + f", pengajuan penarikan saldo Anda sebesar {rp(r['jumlah'])} di Bank Sampah Darling Berseri berstatus: {r['status']}." + (f" Jadwal pengambilan: {r['jadwal']}." if r["jadwal"] else "")
             st.link_button("Hubungi nasabah via WhatsApp", wa_link(hp, isi))
         else:
-            st.caption("Nomor WhatsApp nasabah belum diisi (isi di menu Data Pengguna).")
+            st.caption("Nomor WhatsApp nasabah belum diisi atau tidak valid (nasabah dapat mengisinya di Profil Saya, atau isi di menu Data Pengguna).")
 
 
 def pg_tarik():
@@ -1179,7 +1179,7 @@ def pg_pengguna():
             ur["peran"] = pr
             st.rerun()
         st.caption("Mengubah peran tidak mengubah transaksi lama. Pastikan peran baru memang sesuai.")
-        hp_baru = st.text_input("Nomor WhatsApp akun yang dipilih", value=ur.get("hp", ""), key=f"hp_{em}")
+        hp_baru = st.text_input("Nomor WhatsApp akun yang dipilih", value=ur.get("hp", ""), key=f"hp_{em}_{ur.get('hp', '')}")  # kunci memuat nomor tersimpan: isian ikut diperbarui bila nomor diubah pengguna sendiri, sehingga tidak menimpa nomor baru dengan nilai lama
         if st.button("Simpan nomor WhatsApp"):
             if hp_baru.strip() and not norm_wa(hp_baru):
                 st.error("Nomor WhatsApp tidak valid.")
@@ -1444,8 +1444,9 @@ def n_tarik():
 
 def profil():
     head("Profil Saya")
-    st.markdown(grid([("Nama", CU["nama"])] + ([("Nomor Nasabah", CU.get("nomor") or "-")] if CU["peran"] == "Nasabah" else []) + [("Email", CU["email"]), ("Peran", CU["peran"])]), unsafe_allow_html=True)
+    st.markdown(grid([("Nama", CU["nama"])] + ([("Nomor Nasabah", CU.get("nomor") or "-")] if CU["peran"] == "Nasabah" else []) + kartu_wa_profil() + [("Email", CU["email"]), ("Peran", CU["peran"])]), unsafe_allow_html=True)
     st.caption("Data profil dikelola pengurus. Hubungi pengurus untuk mengubah nama atau email.")
+    bagian_wa_profil()  # penambahan: lihat dan ubah Nomor WhatsApp sendiri (Nasabah dan Pengepul)
     st.subheader("Ganti kata sandi")
     ganti_pw_form()
 
@@ -1713,8 +1714,9 @@ def pg_atur_demo():
 
 def profil_demo():
     head("Profil Saya")
-    st.markdown(grid([("Nama", CU["nama"])] + ([("Nomor Nasabah", CU.get("nomor") or "-")] if CU["peran"] == "Nasabah" else []) + [("Peran", CU["peran"]), ("Jenis akun", "Akun Demo")]), unsafe_allow_html=True)
+    st.markdown(grid([("Nama", CU["nama"])] + ([("Nomor Nasabah", CU.get("nomor") or "-")] if CU["peran"] == "Nasabah" else []) + kartu_wa_profil() + [("Peran", CU["peran"]), ("Jenis akun", "Akun Demo")]), unsafe_allow_html=True)
     st.caption("Akun Demo tidak memiliki email dan kata sandi, jadi penggantian kata sandi dinonaktifkan.")
+    bagian_wa_profil()  # penambahan: di Mode Demo nomor hanya tersimpan di sesi demo
 
 
 # ---------- panduan ----------
@@ -2046,6 +2048,288 @@ def pg_notifikasi():
         st.button(f"Tampilkan lebih banyak ({len(data) - batas} lagi)", key="ntf_lagi", on_click=lambda: S.__setitem__("ntf_batas", S.get("ntf_batas", 20) + 20))
 
 
+# ======================================================================
+# PENAMBAHAN: Nomor WhatsApp pada Profil Saya, Halaman Intro (Landing Page), dan Halaman Pilihan Jenis Akun
+# Semua kode di bagian ini baru. Kode lama hanya disentuh pada titik sambung berikut:
+#  - profil() dan profil_demo(): kartu Nomor WhatsApp + bagian edit (kartu_wa_profil, bagian_wa_profil)
+#  - kartu_wr(): nomor WhatsApp nasabah dibaca dari profil terbaru dan divalidasi sebelum dipakai
+#  - pintu masuk aplikasi di bawah: halaman_awal() tampil lebih dulu, lalu login_page_demo() yang lama
+# Nomor WhatsApp disimpan di kolom lama u["hp"] (satu-satunya sumber nomor), jadi semua fitur yang
+# memakai nomor itu otomatis mendapat nomor terbaru tanpa salinan data.
+# ======================================================================
+PERAN_WA = ("Nasabah", "Pengepul")  # hanya peran ini yang mengubah nomornya sendiri lewat Profil Saya
+_RE_WA_TEKS = re.compile(r"^\+?[\d\s().-]+$")
+_RE_WA_SAH = re.compile(r"^628\d{8,11}$")  # 62 + nomor seluler Indonesia (08xx..., 10 sampai 13 digit bila ditulis dengan 0)
+
+
+def validasi_wa(teks):
+    """-> (nomor dalam format 62..., pesan kesalahan). Pesan kosong berarti nomor sah."""
+    t = (teks or "").strip()
+    if not t:
+        return "", "Nomor WhatsApp belum diisi."
+    if not _RE_WA_TEKS.match(t):
+        return "", "Nomor WhatsApp hanya boleh berisi angka. Spasi, tanda hubung, dan awalan + boleh dipakai."
+    n = norm_wa(t)
+    if not _RE_WA_SAH.match(n):
+        return "", "Format nomor WhatsApp tidak sesuai. Gunakan nomor seluler Indonesia, misalnya 0812xxxxxxxx atau +62 812xxxxxxxx."
+    return n, ""
+
+
+def tampil_wa(hp):
+    """Nomor tersimpan (62...) ditampilkan dalam bentuk 08...; kosong jika belum diisi atau tidak valid."""
+    n = norm_wa(hp)
+    return "0" + n[2:] if n else ""
+
+
+def simpan_wa_saya(email, teks):
+    """Ubah nomor WhatsApp milik akun `email` saja (diambil dari sesi login, bukan dari isian pengguna).
+    -> (jenis, pesan) dengan jenis success / error / info. Nomor ditulis ke database sebelum dinyatakan berhasil."""
+    me = cari(email)
+    if not me or me.get("peran") not in PERAN_WA:
+        return "error", "Akses ditolak. Nomor WhatsApp hanya dapat diubah oleh Nasabah atau Pengepul pemilik akun."
+    baru, salah = validasi_wa(teks)
+    if salah:
+        return "error", salah
+    lama = me.get("hp", "")
+    if baru == norm_wa(lama):
+        return "info", "Nomor WhatsApp tidak berubah karena sama dengan nomor yang sudah tersimpan."
+    me["hp"] = baru
+    try:
+        simpan_jika_berubah()  # langsung ke database (di Mode Demo yang disimpan tetap hanya data produksi, jadi demo tidak menulis apa pun)
+    except Exception:
+        me["hp"] = lama
+        return "error", "Nomor WhatsApp gagal disimpan ke database, jadi belum diubah. Periksa koneksi lalu coba lagi."
+    return "success", f"Nomor WhatsApp berhasil diperbarui menjadi {tampil_wa(baru)}."
+
+
+def _wa_mulai():
+    me = cari(S.get("uid"))
+    if me and me.get("peran") in PERAN_WA:
+        S["wa_edit"], S["wa_input"] = True, tampil_wa(me.get("hp", ""))
+        S.pop("wa_pesan", None)
+
+
+def _wa_batal():
+    S["wa_edit"] = False
+    S.pop("wa_pesan", None)
+
+
+def _wa_simpan():
+    jenis, pesan = simpan_wa_saya(S.get("uid"), S.get("wa_input", ""))
+    S["wa_pesan"] = (jenis, pesan)
+    if jenis != "error":  # gagal: formulir tetap terbuka supaya isian tidak hilang
+        S["wa_edit"] = False
+
+
+def kartu_wa_profil():
+    """Kartu 'Nomor WhatsApp' untuk grid profil (kosong untuk Pengurus, yang tidak memakai halaman ini)."""
+    if CU.get("peran") not in PERAN_WA:
+        return []
+    raw = CU.get("hp", "")
+    return [("Nomor WhatsApp", tampil_wa(raw) or ("Tidak valid" if raw else "Belum diisi"))]
+
+
+def bagian_wa_profil():
+    me = cari(S.get("uid"))
+    if not me or me.get("peran") not in PERAN_WA:
+        return
+    st.markdown('<style>[class*="st-key-wa_form"]{max-width:26rem}</style>', unsafe_allow_html=True)
+    st.markdown('<div class="sec"><b>Nomor WhatsApp</b></div>', unsafe_allow_html=True)
+    pesan = S.pop("wa_pesan", None)
+    if pesan:
+        {"success": st.success, "error": st.error}.get(pesan[0], st.info)(pesan[1])
+    ada = bool(norm_wa(me.get("hp", "")))
+    if me["peran"] == "Nasabah":
+        st.caption("Nomor ini dipakai pengurus untuk menghubungi kamu lewat WhatsApp terkait penarikan saldo." if ada else
+                   "Nomor WhatsApp belum diisi atau tidak valid. Isi nomor yang aktif agar pengurus dapat menghubungi kamu lewat WhatsApp.")
+    else:
+        st.caption("Nomor WhatsApp yang tersimpan di profilmu." if ada else "Nomor WhatsApp belum diisi atau tidak valid. Isi nomor yang aktif pada Edit Nomor WhatsApp.")
+    if MODE_DEMO:
+        st.caption("Mode Demo: nomor hanya tersimpan di sesi demo ini dan tidak mengubah data asli.")
+    if S.get("wa_edit"):
+        with st.container(key="wa_form"):
+            with st.form("form_wa", clear_on_submit=False):
+                st.text_input("Nomor WhatsApp baru", key="wa_input", placeholder="mis. 0812xxxxxxxx", max_chars=20, help="Boleh diawali 08, 628, atau +62.")
+                a, b = st.columns(2)
+                a.form_submit_button("Simpan", type="primary", width="stretch", on_click=_wa_simpan)
+                b.form_submit_button("Batal", width="stretch", on_click=_wa_batal)
+    else:
+        st.button("Edit Nomor WhatsApp", icon=":material/edit:", key="wa_edit_btn", on_click=_wa_mulai)
+
+
+# ---------- Halaman Intro (Landing Page) dan Halaman Pilihan Jenis Akun ----------
+# Alur: Intro -> (Masuk ke Aplikasi) -> Pilih jenis akun -> Login sesuai jenis akun -> dashboard.
+# Status alur disimpan di S["awal"] (intro / akun / login). Halaman-halaman ini tidak membaca data apa pun
+# selain jumlah akun (untuk pengaturan awal), jadi tidak menampilkan data pribadi, saldo, atau transaksi.
+_CSS_LANDING = """<style>
+.lp-brand{display:flex;align-items:center;gap:.75rem;min-width:0}
+.lp-brand img{flex:0 0 auto;width:48px;height:48px;object-fit:contain;background:#FDF9EB;border-radius:13px;border:1px solid var(--bd)}
+.lp-brand b{display:block;font-size:1.08rem;font-weight:800;color:var(--ttl);line-height:1.2;letter-spacing:-.01em}
+.lp-brand span{display:block;margin-top:.15rem;font-size:.76rem;color:var(--sec);line-height:1.3}
+.st-key-lp_head{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between;gap:.8rem!important;margin-bottom:1.1rem}
+.st-key-lp_head>div:first-child{flex:1 1 auto;min-width:0;width:auto!important}
+.st-key-lp_head>div:last-child{flex:0 0 auto;width:auto!important}
+[data-testid="stMain"] .st-key-lp_head .stButton>button{width:auto}
+.st-key-lp_hero{position:relative;overflow:hidden;border-radius:22px;padding:3rem 3rem 2.8rem 4.2rem!important;gap:0!important;
+ background:repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 1px,transparent 1px 36px),linear-gradient(135deg,#174D35 0%,#14543B 60%,#1B6B45 100%)}
+.st-key-lp_hero::before{content:"";position:absolute;left:2.6rem;top:0;bottom:0;width:2px;background:rgba(184,230,75,.45)}
+.lp-hero-in{display:flex;align-items:center;justify-content:space-between;gap:2rem;margin-bottom:1.8rem}
+.lp-hero-tx{flex:1 1 auto;min-width:0;max-width:40rem}
+.lp-h1{font-size:clamp(1.9rem,4.6vw,3rem);font-weight:800;line-height:1.12;letter-spacing:-.025em;color:#fff;margin:0 0 1.1rem}
+.lp-lead{font-size:1.06rem;line-height:1.7;color:#d7eadf;margin:0 0 .9rem}
+.lp-sub{font-size:.96rem;line-height:1.7;color:#a9cbb6;margin:0}
+.lp-hero-logo{flex:0 0 auto}
+.lp-hero-logo img{display:block;width:clamp(150px,21vw,240px);aspect-ratio:1/1;object-fit:contain;background:#FDF9EB;border-radius:24px;box-shadow:0 10px 30px rgba(0,0,0,.28)}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"]{background:#B8E64B;color:#0F3F2A;font-weight:800;border-radius:12px;min-height:3.1rem;padding:.6rem 1.7rem;font-size:1rem}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"] p{color:#0F3F2A;font-weight:800}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"]:hover{background:#CBF26A;color:#0F3F2A}
+.lp-sec{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:1.4rem 3rem;margin-top:3.2rem;padding-top:2.4rem;border-top:1px solid var(--bd)}
+.lp-sec.lp-full{grid-template-columns:minmax(0,1fr)}
+.lp-h2{font-size:1.55rem;font-weight:800;color:var(--ttl);letter-spacing:-.02em;line-height:1.25}
+.lp-note{margin-top:.6rem;font-size:.95rem;font-weight:500;line-height:1.65;color:var(--sec);max-width:38rem}
+.lp-body{font-size:1.02rem;line-height:1.75;color:var(--ink);max-width:44rem}
+.lp-body div+div{margin-top:1rem}
+.lp-ic{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:44px;height:44px;border-radius:12px;background:#E3F0E3;color:#14543B}
+.lp-ic svg{width:22px;height:22px}
+.lp-row{display:flex;gap:1rem;align-items:flex-start;padding:1.15rem 0;border-bottom:1px solid var(--bd)}
+.lp-row:first-child{padding-top:0}
+.lp-row b{display:block;font-size:1.04rem;font-weight:700;color:var(--ttl);line-height:1.35}
+.lp-row div div{margin-top:.2rem;font-size:.96rem;line-height:1.65;color:var(--ink)}
+.lp-users{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.lp-user{display:flex;flex-direction:column;gap:.75rem;border-radius:18px;padding:1.5rem 1.4rem;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 1px 2px rgba(20,84,59,.18),0 3px 8px rgba(20,84,59,.1)}
+.lp-user .lp-ic{background:var(--chip);color:var(--ic)}
+.lp-user b{font-size:1.2rem;font-weight:800;color:var(--n)}
+.lp-user div{font-size:.95rem;line-height:1.65;color:var(--t)}
+.lp-u1{--a:#14543B;--b:#21834F;--t:#D5EADD;--n:#fff;--chip:rgba(255,255,255,.14);--ic:#B5E83B}
+.lp-u2{--a:#176B49;--b:#369B65;--t:#E3F3E9;--n:#fff;--chip:rgba(255,255,255,.18);--ic:#fff}
+.lp-u3{--a:#4DA574;--b:#8CC29E;--t:#123F29;--n:#0A3322;--chip:rgba(255,255,255,.45);--ic:#14543B}
+.lp-foot{display:flex;align-items:center;gap:1rem;margin-top:3.4rem;padding:1.5rem 1.6rem;border-radius:18px;background:#14543B;color:#cfe3d6}
+.lp-foot img{flex:0 0 auto;width:52px;height:52px;object-fit:contain;background:#FDF9EB;border-radius:13px}
+.lp-foot b{display:block;color:#fff;font-size:1rem;font-weight:800;line-height:1.3}
+.lp-foot span{display:block;margin-top:.2rem;font-size:.84rem;line-height:1.55}
+.lp-title{font-size:clamp(1.6rem,3.6vw,2.2rem);font-weight:800;color:var(--ttl);letter-spacing:-.02em;line-height:1.2;margin:1.4rem 0 .6rem}
+.lp-desc{font-size:1rem;line-height:1.7;color:var(--ink);max-width:40rem;margin-bottom:.4rem}
+.st-key-lp_akun{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem!important;margin-top:1.2rem}
+[class*="st-key-lp_k_"]{background:#fff;border:1px solid var(--bd);border-radius:18px;box-shadow:var(--sh);padding:1.4rem 1.3rem 1.3rem!important;gap:.9rem!important}
+[class*="st-key-lp_k_"] .stButton{margin-top:.7rem}
+.lp-kt{margin-top:.8rem;font-size:1.2rem;font-weight:800;color:var(--ttl);line-height:1.3}
+.lp-kd{margin-top:.35rem;font-size:.92rem;line-height:1.6;color:var(--ink)}
+.lp-kd i{display:block;margin-top:.45rem;font-style:normal;color:var(--sec)}
+@media(max-width:900px){
+ .lp-sec{grid-template-columns:minmax(0,1fr);margin-top:2.6rem}
+ .lp-users,.st-key-lp_akun{grid-template-columns:minmax(0,1fr)}
+ .st-key-lp_hero{padding:2.2rem 1.5rem 2rem 2.4rem!important}
+ .st-key-lp_hero::before{left:1.2rem}
+ .lp-hero-logo{display:none}
+}
+@media(max-width:640px){
+ .lp-brand img{width:42px;height:42px}.lp-brand b{font-size:1rem}
+ .st-key-lp_hero{border-radius:18px;padding:1.8rem 1.1rem 1.6rem 1.9rem!important}
+ .st-key-lp_hero::before{left:.85rem}
+ .lp-lead{font-size:1rem}.lp-h2{font-size:1.35rem}
+ .lp-foot{padding:1.2rem 1.1rem}
+}
+</style>"""
+
+_LP_IKON = {
+    "pengurus": '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/>',
+    "nasabah": '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/>',
+    "pengepul": ICO["truck"],
+    "setoran": ICO["receipt"], "saldo": ICO["wallet"], "transaksi": ICO["truck"], "terstruktur": ICO["chart"]}
+
+
+def _lp_ik(n): return f'<span class="lp-ic">{_SV}{_LP_IKON[n]}</svg></span>'
+
+
+def _logo_img():
+    b = _logo_login()
+    return f'<img src="data:image/png;base64,{b}" alt="Logo EcoLedger Darling">' if b else ""
+
+
+def _ke(hal): S["awal"] = hal
+
+
+def _pilih_akun(p):
+    S["login_role"], S["awal"] = p, "login"  # login_role dibaca login_page() yang lama
+
+
+def _lp_kepala(label, ikon, tujuan, kunci, tipe):
+    with st.container(key="lp_head"):
+        st.markdown(f'<div class="lp-brand">{_logo_img()}<div><b>EcoLedger Darling</b><span>Bank Sampah Darling Berseri</span></div></div>', unsafe_allow_html=True)
+        st.button(label, icon=ikon, key=kunci, type=tipe, on_click=_ke, args=(tujuan,))
+
+
+_MANFAAT = [("setoran", "Pencatatan Setoran Lebih Mudah", "Membantu Pengurus mencatat setoran sampah Nasabah."),
+            ("saldo", "Pengelolaan Saldo", "Memudahkan Nasabah melihat saldo dan riwayat transaksinya."),
+            ("transaksi", "Pengelolaan Transaksi", "Membantu pencatatan penjualan sampah kepada Pengepul."),
+            ("terstruktur", "Informasi Lebih Terstruktur", "Data dan aktivitas bank sampah dapat dikelola melalui satu aplikasi.")]
+_PENGGUNA = [("pengurus", "Pengurus", "lp-u1", "Pengurus bertugas mengelola operasional Bank Sampah Darling Berseri, mulai dari pencatatan setoran, pengelolaan Nasabah, penarikan saldo, stok, transaksi, hingga laporan."),
+             ("nasabah", "Nasabah", "lp-u2", "Nasabah dapat melihat saldo tabungan, riwayat setoran, melakukan persetujuan setoran, mengajukan penarikan saldo, dan mengelola profil sesuai fitur yang tersedia."),
+             ("pengepul", "Pengepul", "lp-u3", "Pengepul dapat melihat informasi stok dan mengakses aktivitas transaksi yang berkaitan dengan perannya sesuai hak akses yang tersedia.")]
+_AKUN_INFO = {"Pengurus": "Untuk pengguna yang memiliki akun Pengurus.", "Nasabah": "Untuk pengguna yang memiliki akun Nasabah.", "Pengepul": "Untuk pengguna yang memiliki akun Pengepul."}
+
+
+def halaman_intro():
+    _lp_kepala("Masuk", ":material/login:", "akun", "lp_masuk_atas", "primary")
+    with st.container(key="lp_hero"):
+        st.markdown('<div class="lp-hero-in"><div class="lp-hero-tx"><div class="lp-h1" role="heading" aria-level="1">Selamat Datang di EcoLedger Darling</div>'
+                    '<div class="lp-lead">Platform digital Bank Sampah Darling Berseri untuk membantu mengelola setoran sampah, tabungan nasabah, transaksi, dan pencatatan secara lebih mudah, teratur, dan transparan.</div>'
+                    '<div class="lp-sub">EcoLedger Darling membantu proses pengelolaan bank sampah menjadi lebih praktis dan terorganisasi, mulai dari pencatatan setoran sampai laporan.</div></div>'
+                    f'<div class="lp-hero-logo">{_logo_img()}</div></div>', unsafe_allow_html=True)
+        st.button("Masuk ke Aplikasi", icon=":material/login:", key="lp_masuk", type="primary", on_click=_ke, args=("akun",))
+    manfaat = "".join(f'<div class="lp-row">{_lp_ik(k)}<div><b>{j}</b><div>{t}</div></div></div>' for k, j, t in _MANFAAT)
+    pengguna = "".join(f'<div class="lp-user {c}">{_lp_ik(k)}<b>{n}</b><div>{t}</div></div>' for k, n, c, t in _PENGGUNA)
+    st.markdown(
+        '<div class="lp-sec"><div class="lp-h2" role="heading" aria-level="2">Tentang EcoLedger Darling</div><div class="lp-body">'
+        '<div>EcoLedger Darling merupakan sistem informasi digital yang dikembangkan untuk mendukung kegiatan operasional Bank Sampah Darling Berseri.</div>'
+        '<div>Melalui aplikasi ini, proses pencatatan setoran sampah, pengelolaan saldo nasabah, transaksi penjualan kepada pengepul, pengelolaan stok, hingga pembuatan laporan dapat dilakukan secara lebih terstruktur.</div></div></div>'
+        f'<div class="lp-sec"><div class="lp-h2" role="heading" aria-level="2">Manfaat Aplikasi</div><div>{manfaat}</div></div>'
+        '<div class="lp-sec lp-full"><div><div class="lp-h2" role="heading" aria-level="2">Pengguna EcoLedger Darling</div>'
+        '<div class="lp-note">Aplikasi ini digunakan oleh tiga jenis pengguna, masing-masing dengan akses sesuai perannya.</div></div>'
+        f'<div class="lp-users">{pengguna}</div></div>'
+        f'<div class="lp-foot">{_logo_img()}<div><b>Bank Sampah Darling Berseri</b><span>EcoLedger Darling merupakan sistem informasi Bank Sampah Darling Berseri.</span></div></div>',
+        unsafe_allow_html=True)
+
+
+def halaman_pilih_akun():
+    _lp_kepala("Kembali", ":material/arrow_back:", "intro", "lp_kembali_awal", "secondary")
+    st.markdown('<div class="lp-title" role="heading" aria-level="1">Masuk ke EcoLedger Darling</div>'
+                '<div class="lp-desc">Pilih jenis akun sesuai peran Anda. Setiap jenis akun masuk ke halaman login dan dashboard yang berbeda. '
+                'Akun dibuat oleh Pengurus Bank Sampah Darling Berseri; jika belum memiliki akun, silakan hubungi pengurus.</div>', unsafe_allow_html=True)
+    with st.container(key="lp_akun"):
+        for p, info in _AKUN_INFO.items():
+            with st.container(key=f"lp_k_{p.lower()}"):
+                st.markdown(f'<div>{_lp_ik(p.lower())}<div class="lp-kt">{p}</div><div class="lp-kd">{PERAN_LOGIN[p][2]}<i>{info}</i></div></div>', unsafe_allow_html=True)
+                st.button(f"Masuk sebagai {p}", key=f"lp_pilih_{p}", type="primary", width="stretch", on_click=_pilih_akun, args=(p,))
+    _, c, _ = st.columns([1, 1.7, 1])
+    with c:
+        with st.container(border=True, key="demobox"):
+            st.markdown('<div class="lgt">Ingin mencoba dulu?</div>', unsafe_allow_html=True)
+            st.caption("Lihat tampilan Pengurus, Nasabah, dan Pengepul memakai data simulasi. Tanpa email, kata sandi, atau pendaftaran, dan tidak memengaruhi data asli.")
+            st.button("Masuk sebagai Demo", icon=":material/play_circle:", key="masuk_demo", type="secondary", width="stretch", on_click=masuk_demo)
+
+
+def halaman_login():
+    _, c, _ = st.columns([1, 1.7, 1])
+    with c:
+        st.button("Pilih jenis akun lain", icon=":material/arrow_back:", key="lp_kembali_akun", type="secondary", on_click=_ke, args=("akun",))
+    login_page_demo()  # halaman login lama (sistem autentikasi lama) dengan jenis akun yang sudah dipilih
+
+
+def halaman_awal():
+    """Pintu masuk untuk pengunjung yang belum login."""
+    hal = S.get("awal")
+    if hal == "login" and S.get("login_role") not in PERAN_LOGIN:
+        hal = "akun"
+    if hal == "login":
+        return halaman_login()
+    st.markdown(_CSS_LANDING, unsafe_allow_html=True)
+    if hal == "akun":
+        halaman_pilih_akun()
+    else:
+        halaman_intro()
+
+
 def masuk(): return cari(S.get("uid"))
 
 
@@ -2057,8 +2341,10 @@ if MODE_DEMO:
     _jaga_akun_demo()
     pastikan_nomor(D)  # data demo juga mendapat Nomor Nasabah (hanya di data simulasi sesi ini)
 CU = masuk()
+if CU:
+    S["awal"] = "intro"  # penambahan: setelah masuk atau keluar, alur pengunjung kembali dimulai dari halaman Intro
 if not CU:
-    login_page_demo()
+    halaman_awal()  # penambahan: Intro -> Pilih jenis akun -> halaman login yang lama (login_page_demo)
     st.stop()
 if CU.get("wajib_ganti"):
     st.caption("EcoLedger Darling · Bank Sampah Darling Berseri")

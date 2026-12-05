@@ -15,7 +15,11 @@ def cek(nama, kondisi, info=""):
     print(("LULUS " if kondisi else "GAGAL ") + nama + (f"  [{info}]" if info and not kondisi else ""))
 
 def baru():
-    return AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
+    at = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
+    ib = next((b for b in at.button if b.label == "Masuk ke Aplikasi"), None)
+    if ib:  # penyesuaian alur Intro: sesi baru kini dimulai di halaman Intro; lanjutkan ke halaman pilihan jenis akun
+        ib.click(); at.run()
+    return at
 
 def teks(at):
     out = []
@@ -51,6 +55,7 @@ cek("A2 login: tombol Masuk sebagai Demo ada", tombol(at, "Masuk sebagai Demo") 
 cek("A3 tidak ada kata 'Dosen' di halaman", "dosen" not in teks(at).lower())
 
 # buat Pengurus pertama (alur lama)
+next(b for b in at.button if b.key == "lp_pilih_Pengurus").click(); at.run()  # pilih jenis akun -> halaman login (pengaturan awal)
 ti = {t.label: t for t in at.text_input}
 ti["Nama lengkap"].input("Pengurus Uji"); ti["Email"].input("pengurus@uji.id")
 ti["Kata sandi (minimal 8 karakter)"].input("rahasia123"); ti["Ulangi kata sandi"].input("rahasia123")
@@ -92,7 +97,11 @@ cek("A9 data produksi tersimpan di DB", PROD_SNAP and "Nasabah Uji" in PROD_SNAP
 
 # logout & login 3 peran
 def login(at_, peran, email, pw):
-    next(b for b in at_.button if b.label == peran).click(); at_.run()
+    ib = next((b for b in at_.button if b.label == "Masuk ke Aplikasi"), None)
+    if ib: ib.click(); at_.run()  # Intro -> pilih jenis akun
+    pb = next((b for b in at_.button if b.key == f"lp_pilih_{peran}"), None)
+    if pb: pb.click(); at_.run()  # kartu pilihan jenis akun -> halaman login
+    else: next(b for b in at_.button if b.label == peran).click(); at_.run()
     t = {x.label: x for x in at_.text_input}
     t["Email"].input(email); t["Kata sandi"].input(pw)
     next(b for b in at_.button if b.label.startswith("Masuk sebagai ") and b.label != "Masuk sebagai Demo").click()
@@ -208,7 +217,7 @@ cek("C19 Atur ulang data demo mengembalikan kondisi awal (1 pengajuan)", len([b 
 
 # keluar dari demo lalu login nyata: tidak ada sisa data demo
 next(b for b in at.sidebar.button if b.label == "Keluar").click(); at.run()
-cek("C20 Keluar dari demo kembali ke login", tombol(at, "Masuk sebagai Demo") is not None and not at.exception)
+cek("C20 Keluar dari demo kembali ke halaman awal (Intro)", tombol(at, "Masuk ke Aplikasi") is not None and not at.exception)
 at = login(at, "Pengurus", "pengurus@uji.id", "rahasia123")
 cek("C21 login nyata setelah demo: data asli tampil, tanpa data demo", "Pengurus Uji" in " ".join(str(m.value) for m in at.sidebar.markdown) and "Budi Contoh" not in teks(at))
 at = pilih_menu(at, "Nasabah")
@@ -270,11 +279,11 @@ SNAP_F = snapshot()
 # F1: memalsukan uid demo tanpa penanda demo -> harus ditolak (kembali ke login)
 a = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=120)
 a.session_state["uid"] = "pengurus@akun.demo"; a.run()
-cek("F1 uid demo tanpa penanda demo ditolak (tampil login)", tombol(a, "Masuk sebagai Demo") is not None and not a.sidebar.radio)
+cek("F1 uid demo tanpa penanda demo ditolak (tampil halaman awal)", tombol(a, "Masuk ke Aplikasi") is not None and not a.sidebar.radio)
 # F2: penanda demo + data demo palsu dengan token salah -> ditolak
 a = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=120)
 a.session_state["uid"] = "pengurus@akun.demo"; a.session_state["demo"] = "x"; a.session_state["demo_db"] = {"_token": "lain", "users": []}; a.run()
-cek("F2 token demo salah ditolak", tombol(a, "Masuk sebagai Demo") is not None and not a.sidebar.radio)
+cek("F2 token demo salah ditolak", tombol(a, "Masuk ke Aplikasi") is not None and not a.sidebar.radio)
 # F3: uid pengguna ASLI dengan sisa penanda demo -> tetap memakai data asli, bukan data demo
 a = AppTest.from_file(os.path.join(ROOT, "app.py"), default_timeout=120)
 a.session_state["uid"] = "pengurus@uji.id"; a.session_state["demo"] = "x"; a.run()

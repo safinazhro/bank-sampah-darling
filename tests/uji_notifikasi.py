@@ -42,6 +42,13 @@ def sesi(email):
 def menu(at): return [re.sub(r"\s+:orange\[\*\*\(\d+\)\*\*\]$", "", re.sub(r"\s+\(\d+\)$", "", re.sub(r"^:material/\w+:\s*", "", o))) for o in at.sidebar.radio[0].options]
 def pilih(at, nama): at.sidebar.radio[0].set_value(nama); return at.run()
 def tombol(at, label): return next((b for b in at.button if b.label == label), None)
+
+
+def pintu(at):
+    """Penyesuaian alur Intro: dari halaman Intro lanjut ke halaman pilihan jenis akun (tempat tombol Demo)."""
+    b = tombol(at, "Masuk ke Aplikasi")
+    if b: b.click(); at.run()
+    return at
 def badge(at):
     o = next(o for o in at.sidebar.radio[0].options if "Notifikasi" in o); m = re.search(r"\((\d+)\)", o); return int(m.group(1)) if m else 0
 def judul_notif(email, hanya_baru=False):
@@ -275,7 +282,7 @@ cek(f"10.2 3000 setoran: satu proses skrip penuh {dt:.2f} dtk (<3 dtk)", dt < 3,
 # 11. Mode Demo
 # =========================================================
 tulis_db(n_dep=1); sesi(P1); SNAP = json.dumps(baca_db(), sort_keys=True)
-d = AppTest.from_file(APP, default_timeout=120).run()
+d = pintu(AppTest.from_file(APP, default_timeout=120).run())
 tombol(d, "Masuk sebagai Demo").click(); d.run()
 cek("11.1 demo Pengurus: badge awal 1 (dari 2 notifikasi contoh, 1 belum dibaca)", badge(d) == 1, badge(d))
 d = pilih(d, "Notifikasi")
@@ -297,7 +304,7 @@ d = pilih(d, "Notifikasi"); tombol(d, "Tandai Semua Dibaca").click(); d.run()
 cek("11.5 demo: Tandai Semua Dibaca -> badge 0", badge(d) == 0)
 cek("11.6 ISOLASI: database produksi tidak berubah oleh notifikasi demo", json.dumps(baca_db(), sort_keys=True) == SNAP)
 # Panduan
-d2 = AppTest.from_file(APP, default_timeout=120).run(); tombol(d2, "Masuk sebagai Demo").click(); d2.run()
+d2 = pintu(AppTest.from_file(APP, default_timeout=120).run()); tombol(d2, "Masuk sebagai Demo").click(); d2.run()
 d2 = pilih(d2, "Notifikasi"); next(b for b in d2.button if b.key == "pnd_hal").click(); d2.run()
 cek("11.7 Panduan Halaman Ini di halaman Notifikasi tanpa error", not d2.exception, d2.exception)
 
