@@ -135,13 +135,6 @@ Nasabah dan Pengepul dapat melihat dan mengubah **nomor WhatsApp milik sendiri**
 - Setiap pengguna hanya bisa mengubah nomornya sendiri. Pengurus tetap dapat mengisi nomor pengguna lain di menu Data Pengguna.
 - Di Mode Demo, perubahan nomor hanya berlaku di sesi demo.
 
-## Mode Demo
-Tombol **Masuk sebagai Demo** tersedia di halaman pilihan jenis akun dan di halaman login (setelah klik **Masuk ke Aplikasi**).
-Di halaman login tersedia tombol **Masuk sebagai Demo** (tanpa email, kata sandi, atau pendaftaran).
-- Memakai data simulasi yang dibuat baru untuk setiap sesi, terpisah dari data asli. Data asli tidak dibaca dan tidak ditulis oleh sesi demo.
-- Pengguna dapat berpindah tampilan **Pengurus / Nasabah / Pengepul** lewat pilihan *Lihat tampilan sebagai* di bagian atas halaman, mencoba setoran, persetujuan, penarikan, dan penjualan, lalu melihat dashboard dan laporan.
-- Tombol *Atur ulang data demo* mengembalikan data simulasi ke kondisi awal.
-
 ## Panduan Penggunaan
 - Menu **Panduan Penggunaan** tersedia untuk semua peran (juga lewat tombol di Profil Saya / Pengaturan).
 - Ikon tanda tanya (**?**) kecil di bagian atas setiap halaman membuka penjelasan khusus halaman yang sedang dibuka.
@@ -155,4 +148,98 @@ Menu **Notifikasi** (tepat di bawah Beranda, dengan ikon lonceng dan angka belum
 - Notifikasi dibuat otomatis dari aktivitas yang benar-benar berhasil tersimpan, tersimpan permanen di database yang sama, dan hanya terlihat oleh penerimanya.
 
 ## Menjalankan Uji
-`python tests/uji_fitur.py`, `python tests/uji_notifikasi.py`, `python tests/uji_nomor_nasabah.py`, dan `python tests/uji_whatsapp_landing.py` (memakai SQLite sementara, tidak menyentuh data asli).
+Jalankan dari folder proyek (memakai SQLite sementara, tidak menyentuh data asli):
+
+```
+ECOLEDGER_DEBUG=1 python tests/uji_fitur.py
+ECOLEDGER_DEBUG=1 python tests/uji_nomor_nasabah.py
+ECOLEDGER_DEBUG=1 python tests/uji_notifikasi.py
+ECOLEDGER_DEBUG=1 python tests/uji_whatsapp_landing.py
+ECOLEDGER_DEBUG=1 python tests/uji_pengembangan.py   # fitur versi 2.0
+ECOLEDGER_DEBUG=1 python tests/uji_login_v21.py      # login, pendaftaran, pembersihan, Pemantau (2.1)
+```
+`ECOLEDGER_DEBUG=1` membuat error halaman ditampilkan ke uji, bukan hanya dicatat. Jangan dipakai di server produksi.
+
+
+---
+
+# Versi 2.0: Pengembangan Lanjutan (sebagian digantikan oleh 2.1 di bawah)
+
+Rincian keputusan dan risiko ada di `RENCANA_PERUBAHAN.md`. Seluruh fitur 1.x dipertahankan; perubahan hanya menambah atau menata ulang.
+
+## Yang baru
+- **Tampilan**: sistem desain tunggal di `tema.py` (hijau tua, hijau sedang, hijau muda, aksen limau; logo tetap). Responsif untuk HP, tablet, laptop.
+- **Landing page**: judul "Selamat Datang di EcoLedger Darling", animasi halus (dimatikan otomatis jika perangkat meminta gerakan dikurangi), Tentang, Layanan (Pengurus/Nasabah/Pengepul), **Update Terbaru** (kosong dan rapi bila belum ada), footer, dan **Panduan umum** sebelum login.
+- **Menu Pengurus dikelompokkan** (Setoran; Nasabah dan Saldo; Pengepul dan Stok; Keuangan dan Laporan; Akun dan Pengaturan). Semua menu lama tetap ada.
+- **Kartu dashboard bisa diklik** (Net Kas, Pembelian, Penjualan, Pengeluaran, Setoran bulan ini, Menunggu persetujuan, Nasabah terdaftar) ke halaman rincian dengan filter periode dan tombol kembali. Data diambil dari database, bukan contoh.
+- **Konfirmasi dua langkah** untuk tindakan penting (batalkan setoran/penjualan, penarikan, konfirmasi pembayaran, nonaktifkan akun, dll.).
+- **Import Data Nasabah dan saldo awal** (Excel/CSV).
+- **Banyak akun Pengurus** dengan tiga level, serta **Riwayat Aktivitas** (siapa melakukan apa).
+- **Update & Pengumuman** (Pengurus Utama) untuk mengisi Update Terbaru.
+- **Pembersihan data percobaan** yang aman (Pengaturan, Pengurus Utama).
+- **Cadangan internal otomatis** (harian, serta sebelum import dan pembersihan), pencatatan error, peringatan bila data belum tersimpan.
+- **Halaman Pemantauan** untuk tim pembuat (akun terpisah, hanya baca).
+
+## Memasukkan data Nasabah asli
+1. Masuk sebagai Pengurus Utama atau Pengurus Keuangan, buka **Import Data Nasabah**.
+2. Unduh template Excel atau CSV. Kolom: `nama`, `email`, `nomor_whatsapp`, `saldo_awal`. Nomor ID (NSB-0001, dst.) dibuat otomatis.
+3. Isi data, unggah, lalu periksa **pratinjau**. Baris bermasalah (email salah/ganda, nomor tidak valid, saldo negatif atau bukan angka) ditandai dan tidak diproses.
+4. Centang pernyataan sudah memeriksa, lalu **Simpan data ke aplikasi**. Cadangan dibuat otomatis lebih dulu; jika cadangan gagal, import dibatalkan.
+5. Opsional: centang pembuatan kata sandi sementara; unduh daftarnya sekali lalu bagikan ke tiap Nasabah secara pribadi. Nasabah diminta mengganti sandi saat pertama masuk.
+- Saldo awal dicatat sebagai **saldo pembuka**, bukan setoran: tidak ada jenis sampah, berat, atau tanggal setoran palsu, dan tidak masuk Pembelian, Stok, maupun Net Kas. Saldo Nasabah = saldo awal + setoran Tabung disetujui - penarikan.
+- Akun yang sudah terdaftar tidak pernah ditimpa. Nomor ID tidak dipakai ulang.
+- Batas: 2 MB dan 2000 baris per berkas.
+
+## Membuat akun Pengurus tambahan
+Pengurus Utama membuka **Data Pengguna**, memilih peran Pengurus, mengisi nama, email, kata sandi sementara, dan **level**:
+- **Pengurus Utama**: semua menu, termasuk akun Pengurus, Riwayat Aktivitas, Update & Pengumuman, import, pembersihan.
+- **Pengurus Operasional**: setoran, data Nasabah dan Pengepul, stok, jenis dan harga sampah.
+- **Pengurus Keuangan**: penarikan, penjualan, pengeluaran, laporan, import saldo awal.
+Akun Pengurus dari versi lama otomatis menjadi Pengurus Utama. Sistem menolak menonaktifkan atau menurunkan Pengurus Utama yang terakhir. Tidak ada pendaftaran terbuka.
+
+## Mengakses dashboard pemantauan (tim pembuat)
+1. Di komputer Anda: `python tools/buat_hash_pemantau.py`, lalu salin baris `PEMANTAU_PASSWORD_HASH` ke Streamlit Secrets (lihat `.streamlit/secrets.toml.example`). Kata sandi tidak ditulis di kode.
+2. Atur juga `PEMANTAU_EMAIL` (bawaan safinaznah@gmail.com) dan `PEMANTAU_NAMA` (bawaan Safina Zahra).
+3. Di halaman awal klik **Akses tim pemeliharaan**, masuk dengan email dan kata sandi tersebut.
+- Akun ini bukan bagian dari daftar akun Pengurus, tidak punya menu operasional, tidak melihat saldo, nama Nasabah, atau kata sandi, dan tidak dapat mengubah transaksi. Masuk/keluarnya dicatat. Percobaan salah dibatasi.
+- Bila secrets belum diatur, akses ini menampilkan pesan "belum diaktifkan" dan tidak bisa dimasuki siapa pun.
+
+## Deployment dan pembaruan
+- **Penyimpanan**: untuk data nyata gunakan Postgres (`DATABASE_URL` di Secrets, mis. Neon). SQLite lokal hanya aman bila disk server permanen; di Streamlit Community Cloud disk bersifat sementara dan data dapat hilang.
+- **Pembaruan**: unggah kode baru ke repository lalu deploy ulang. Struktur data hanya ditambah (kunci baru otomatis dibuat saat start), jadi data lama tetap utuh. Versi 2.0.0 tercatat di Riwayat Pembaruan (Pemantau).
+- **Sebelum memperbarui** unduh cadangan JSON di Pengaturan. Cadangan internal juga tersimpan otomatis di database yang sama (tabel `cadangan`). Pemulihan: `python tools/pulihkan_cadangan.py --daftar` lalu `--pulihkan ID` (hentikan aplikasi dulu).
+- **Membersihkan data percobaan**: Pengaturan > Pembersihan data percobaan; ketik `BERSIHKAN`. Akun Pengurus, jenis dan harga sampah, pengaturan, dan struktur database tidak dihapus.
+- Dependensi baru: `openpyxl` (baca/tulis Excel).
+
+## Batasan yang perlu diketahui
+- Seluruh data disimpan sebagai satu snapshot JSON (desain asli). Untuk ratusan Nasabah dan ribuan transaksi masih wajar; bila tumbuh jauh lebih besar, pertimbangkan memindahkannya ke tabel relasional.
+- Penarikan dari saldo awal tidak mengurangi Net Kas (Net Kas memang tidak pernah mengurangi penarikan sejak versi awal). Ini sesuai logika lama dan sengaja tidak diubah.
+- Level Pengurus Operasional tidak melihat kartu keuangan (Net Kas, Penjualan, Pengeluaran) di Beranda; ini keputusan desain.
+
+
+---
+
+# Versi 2.1: Login Nama + WhatsApp + PIN, Data Asli, dan Monitoring
+
+Dokumen lengkap: `DOKUMENTASI_LOGIN_V2_1.md` (cara kerja login dan pengelolaan akun), `PERUBAHAN_V2_1.md` (daftar perubahan), `HASIL_PENGUJIAN_V2_1.md`.
+
+## Ringkas
+- Pengurus, Nasabah, dan Pengepul masuk dengan **Nama Lengkap + Nomor WhatsApp + PIN (6 angka)**. Email tidak lagi dipakai untuk masuk.
+- Nama tidak membedakan huruf besar/kecil dan spasi berlebih. Nama yang hanya mirip tidak pernah cocok.
+- Akun dibuat oleh Pengurus (menu Data Pengguna atau Import Data Nasabah). Tidak ada pendaftaran mandiri.
+- **Mode Demo dan data contoh sudah dihapus.** Dashboard Pengurus, Nasabah, dan Pengepul tetap ada.
+- Tim pembuat memakai akun Pemantau (email + sandi dari Secrets) untuk **Monitoring Aplikasi** dan tampilan baca-saja ketiga dashboard.
+
+## Memperbarui dari versi 2.0 ke 2.1 (urutan yang disarankan)
+1. Hentikan aplikasi. Unduh cadangan JSON dari Pengaturan (atau pastikan `DATABASE_URL` Postgres punya cadangan sendiri).
+2. Ganti berkas proyek dengan isi ZIP ini.
+3. Pastikan ada Pengurus Utama yang bisa masuk: jalankan `python tools/atur_pengurus_utama.py --db data/banksampah.db` (atau dengan `DATABASE_URL`). Alat ini mengisi Nomor WhatsApp dan PIN untuk akun Pengurus lama (atau membuat yang baru) dan membuat cadangan lebih dulu.
+4. Uji coba pembersihan (tidak mengubah apa pun): `python tools/bersihkan_data_percobaan.py --db data/banksampah.db --akun semua`
+5. Jika sesuai, jalankan sungguhan: tambahkan `--jalankan`. Cadangan JSON ditulis ke folder `cadangan/` dan ke tabel `cadangan` sebelum menghapus.
+6. Buka aplikasi, login sebagai Pengurus, lalu daftarkan Nasabah/Pengepul asli (atau Import Data Nasabah dengan saldo awal).
+Akun Nasabah/Pengepul lama yang tidak dihapus tidak punya PIN: Pengurus perlu mengatur PIN-nya di Data Pengguna sebelum mereka bisa masuk.
+
+## Akun Pemantau (setup)
+1. Di komputer Anda: `python tools/buat_hash_pemantau.py` lalu salin barisnya ke Secrets.
+2. Secrets: `PEMANTAU_EMAIL = "safinaznah@gmail.com"`, `PEMANTAU_NAMA = "Safina Zahra"`, `PEMANTAU_PASSWORD_HASH = "scrypt$..."`.
+3. Masuk lewat tombol kecil **Akses tim pemeliharaan** di halaman awal. Sandi tidak ada di source code maupun layar.

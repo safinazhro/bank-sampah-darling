@@ -30,7 +30,7 @@ PENGURUS = {
          ("Buka halaman", "Membuka halaman yang berkaitan dengan aktivitas itu dan sekaligus menandai notifikasi sebagai dibaca."),
          ("Tandai dibaca", "Menandai satu notifikasi sebagai dibaca tanpa membuka halamannya."),
          ("Tampilkan lebih banyak", "Muncul jika notifikasi lebih dari 20, untuk memuat yang lebih lama.")],
-        ["Lihat angka di menu Notifikasi atau tombol Notifikasi di atas halaman. Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
+        ["Lihat angka di menu Notifikasi (di bawah Beranda, pada panel menu). Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
         ["Notifikasi berubah menjadi sudah dibaca dan angka pada menu berkurang.", "Notifikasi tetap tersimpan sehingga tidak hilang saat halaman dimuat ulang atau Anda berpindah halaman.", "Jumlah angka diperiksa otomatis setiap 15 detik, jadi notifikasi dari aktivitas pengguna lain akan muncul sendiri tanpa perlu muat ulang."],
         ["Angka pada menu berkurang dan label Baru hilang dari kartu."],
         [("Tidak ada notifikasi padahal ada aktivitas", "Notifikasi hanya dibuat setelah aktivitasnya berhasil tersimpan. Pastikan prosesnya sudah selesai dan tidak muncul pesan kesalahan."),
@@ -122,7 +122,7 @@ PENGURUS = {
         "Melihat daftar nasabah beserta saldonya dan riwayat transaksi tiap nasabah.",
         "Pengurus. Halaman ini hanya untuk melihat, tidak ada data yang diubah.",
         ["Sudah ada akun Nasabah aktif di menu Data Pengguna."],
-        [("Tabel daftar nasabah", "Kolom Nama, Email, dan Saldo."),
+        [("Tabel daftar nasabah", "Kolom Nomor ID, Nama, Nomor WhatsApp, dan Saldo."),
          ("Cari nasabah", "Ketik sebagian nama atau Nomor Nasabah untuk menyaring daftar."),
          ("Lihat riwayat", "Pilih seorang nasabah (nama dan Nomor Nasabah) untuk melihat rinciannya."),
          ("Kartu Saldo", "Saldo tabungan nasabah yang dipilih."),
@@ -233,26 +233,6 @@ PENGURUS = {
         [("Pesan Nama kosong atau sudah ada", "Isi nama jenis yang belum dipakai."),
          ("Harga tidak berubah", "Pastikan menekan Enter atau berpindah dari kolom setelah mengetik.")]),
 
-    "Data Pengguna": G(
-        "Mendaftarkan akun nasabah, pengepul, dan pengurus, serta mengelola kata sandi, status, peran, dan nomor WhatsApp.",
-        "Pengurus.",
-        ["Nama dan email calon pengguna.", "Nomor WhatsApp jika ingin memakai tombol WhatsApp (opsional)."],
-        [("Tabel pengguna", "Nomor Nasabah (otomatis, hanya untuk Nasabah), Nama, Email, Peran, Status (Aktif atau Nonaktif), dan Login."),
-         ("Buat akun baru", "Isi Nama, Email, pilih Peran (Nasabah, Pengepul, atau Pengurus), dan Nomor WhatsApp (opsional), lalu klik Buat akun."),
-         ("Kata sandi sementara", "Ditampilkan satu kali setelah akun dibuat atau kata sandi dibuat ulang. Catat dan berikan kepada pengguna."),
-         ("Kelola akun", "Pilih email akun lain. Tersedia: Buat ulang kata sandi sementara, Aktifkan atau nonaktifkan akun, pilihan Peran lalu Simpan perubahan peran, dan Simpan nomor WhatsApp."),
-         ("Akun sendiri", "Akun Anda tidak muncul pada pilihan Kelola akun. Kata sandi sendiri diganti di menu Pengaturan.")],
-        ["Buka menu Data Pengguna.", "Isi Nama dan Email pada Buat akun baru, pilih Peran, lalu klik Buat akun.",
-         "Catat kata sandi sementara yang tampil, lalu berikan kepada pengguna.",
-         "Pengguna login dan diminta membuat kata sandi baru.",
-         "Jika pengguna lupa kata sandi: pilih emailnya di Kelola akun lalu klik Buat ulang kata sandi sementara."],
-        ["Akun baru langsung bisa login dengan kata sandi sementara dan wajib menggantinya.", "Menonaktifkan akun membuat pemilik tidak bisa login. Mengubah peran tidak mengubah transaksi lama."],
-        ["Pengguna baru muncul di tabel.", "Kata sandi sementara tampil dalam kotak hijau."],
-        [("Pesan Nama kosong, email tidak valid, atau email sudah terdaftar", "Periksa isian. Email harus memuat tanda @ dan belum dipakai."),
-         ("Kata sandi sementara hilang dari layar", "Klik Buat ulang kata sandi sementara untuk membuat yang baru."),
-         ("Pesan Nomor WhatsApp tidak valid", "Gunakan format 08... atau 628... (10 sampai 15 digit).")],
-        "Kata sandi sementara tidak ditampilkan lagi setelah halaman berganti."),
-
     "Laporan": G(
         "Menyusun rekap transaksi per periode dan mengunduhnya sebagai berkas CSV yang bisa dibuka di Excel.",
         "Pengurus.",
@@ -270,21 +250,21 @@ PENGURUS = {
         "Laporan Saldo nasabah dan Stok sampah menunjukkan kondisi saat ini, jadi tidak terpengaruh oleh pilihan periode. Aplikasi menyediakan unduh CSV, belum ada tombol cetak."),
 
     "Pengaturan": G(
-        "Melihat status penyimpanan data, mengunduh cadangan, mengatur nomor WhatsApp Pengurus, dan mengganti kata sandi sendiri.",
+        "Melihat status penyimpanan data, mengunduh cadangan, mengatur nomor WhatsApp Pengurus, membersihkan data percobaan (Pengurus Utama), dan mengganti PIN sendiri.",
         "Pengurus.",
-        ["Untuk ganti kata sandi: kata sandi yang sekarang."],
+        ["Untuk ganti PIN: PIN yang sekarang."],
         [("Penyimpanan data", "Keterangan apakah data disimpan di Postgres (Neon) atau berkas SQLite."),
-         ("Unduh cadangan data (JSON, tanpa kata sandi)", "Menyimpan salinan seluruh data ke komputer Anda. Disarankan dilakukan berkala."),
+         ("Unduh cadangan data (JSON, tanpa PIN)", "Menyimpan salinan seluruh data ke komputer Anda. Disarankan dilakukan berkala."),
          ("Nomor WhatsApp pengurus", "Dipakai tombol Hubungi Pengurus via WhatsApp di akun nasabah. Klik Simpan nomor WhatsApp pengurus setelah mengisi."),
-         ("Ganti kata sandi saya", "Isi kata sandi sekarang, kata sandi baru (minimal 8 karakter), dan ulangi, lalu klik Simpan kata sandi baru."),
-         ("Data contoh", "Tombol Muat data contoh dan Hapus data contoh. Hanya untuk percobaan, bukan untuk pemakaian nyata. Ini berbeda dari Mode Demo di halaman login.")],
-        ["Buka menu Pengaturan.", "Isi nomor WhatsApp Pengurus lalu simpan agar nasabah bisa menghubungi Anda.", "Unduh cadangan data secara berkala.", "Ganti kata sandi jika perlu."],
-        ["Nomor WhatsApp tersimpan dan dipakai pada akun nasabah.", "Kata sandi baru berlaku pada login berikutnya."],
-        ["Muncul pesan hijau, misalnya Nomor WhatsApp pengurus disimpan atau Kata sandi berhasil diganti."],
+         ("Ganti PIN saya", "Isi PIN sekarang, PIN baru (6 angka), dan ulangi, lalu klik Simpan PIN baru."),
+         ("Pembersihan data percobaan", "Khusus Pengurus Utama. Membuat cadangan otomatis lalu menghapus setoran, penarikan, penjualan, pengeluaran, notifikasi, dan saldo awal percobaan. Akun Pengurus, jenis sampah, harga, dan pengaturan tetap ada.")],
+        ["Buka menu Pengaturan.", "Isi nomor WhatsApp Pengurus lalu simpan agar nasabah bisa menghubungi Anda.", "Unduh cadangan data secara berkala.", "Ganti PIN jika perlu."],
+        ["Nomor WhatsApp tersimpan dan dipakai pada akun nasabah.", "PIN baru berlaku pada login berikutnya."],
+        ["Muncul pesan hijau, misalnya Nomor WhatsApp pengurus disimpan atau PIN berhasil diganti."],
         [("Pesan Nomor tidak valid", "Gunakan format 08... atau 628... (10 sampai 15 digit)."),
-         ("Pesan Kata sandi sekarang salah", "Ketik ulang kata sandi lama dengan teliti."),
-         ("Pesan Kata sandi baru minimal 8 karakter", "Perpanjang kata sandi dan pastikan kedua isian sama.")],
-        "Jangan menekan Muat data contoh pada data yang sudah dipakai nyata."),
+         ("Pesan PIN sekarang salah", "Ketik ulang PIN lama dengan teliti."),
+         ("Pesan PIN harus 6 angka", "PIN baru terdiri dari tepat 6 angka dan tidak boleh pola mudah ditebak, misalnya 123456 atau 111111.")],
+        "Jalankan Pembersihan data percobaan hanya sekali, sebelum data asli dimasukkan."),
 
     "Panduan Penggunaan": G(
         "Berisi tutorial lengkap setiap menu aplikasi.",
@@ -312,7 +292,7 @@ NASABAH = {
          ("Buka halaman", "Membuka halaman yang berkaitan dengan aktivitas itu dan sekaligus menandai notifikasi sebagai dibaca."),
          ("Tandai dibaca", "Menandai satu notifikasi sebagai dibaca tanpa membuka halamannya."),
          ("Tampilkan lebih banyak", "Muncul jika notifikasi lebih dari 20, untuk memuat yang lebih lama.")],
-        ["Lihat angka di menu Notifikasi atau tombol Notifikasi di atas halaman. Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
+        ["Lihat angka di menu Notifikasi (di bawah Beranda, pada panel menu). Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
         ["Notifikasi berubah menjadi sudah dibaca dan angka pada menu berkurang.", "Notifikasi tetap tersimpan sehingga tidak hilang saat halaman dimuat ulang atau Anda berpindah halaman.", "Jumlah angka diperiksa otomatis setiap 15 detik, jadi notifikasi dari aktivitas pengguna lain akan muncul sendiri tanpa perlu muat ulang."],
         ["Angka pada menu berkurang dan label Baru hilang dari kartu."],
         [("Tidak ada notifikasi padahal Pengurus sudah mencatat setoran", "Muat ulang halaman atau tunggu beberapa detik. Notifikasi baru muncul otomatis. Hubungi Pengurus jika tetap tidak ada."),
@@ -393,20 +373,20 @@ NASABAH = {
          ("Status Ditolak", "Baca alasannya pada kolom Keterangan, lalu hubungi Pengurus bila perlu.")]),
 
     "Profil Saya": G(
-        "Melihat data akun, memperbarui nomor WhatsApp sendiri, dan mengganti kata sandi.",
+        "Melihat data akun, memperbarui nomor WhatsApp sendiri, dan mengganti PIN.",
         "Nasabah.",
-        ["Kata sandi yang sekarang.", "Nomor WhatsApp aktif yang ingin didaftarkan (jika ingin mengubah nomor)."],
-        [("Kartu Nama, Nomor Nasabah, Nomor WhatsApp, Email, dan Peran", "Data akun Anda. Nomor Nasabah (mis. NSB-0002) dibuat otomatis, tetap, dan unik untuk Anda. Dikelola Pengurus, hubungi Pengurus untuk mengubah nama atau email."),
+        ["PIN yang sekarang.", "Nomor WhatsApp aktif yang ingin didaftarkan (jika ingin mengubah nomor)."],
+        [("Kartu Nama, Nomor Nasabah, Nomor WhatsApp, dan Peran", "Data akun Anda. Nomor Nasabah (mis. NSB-0002) dibuat otomatis, tetap, dan unik untuk Anda. Nama dan nomor WhatsApp dipakai untuk masuk. Hubungi Pengurus untuk mengubah nama."),
          ("Edit Nomor WhatsApp", "Klik untuk membuka isian Nomor WhatsApp baru, lalu klik Simpan (atau Batal untuk membatalkan). Nomor boleh diawali 08, 628, atau +62. Nomor ini dipakai Pengurus saat menghubungi Anda lewat WhatsApp terkait penarikan saldo."),
-         ("Ganti kata sandi", "Isi Kata sandi sekarang, Kata sandi baru (minimal 8 karakter), dan Ulangi kata sandi baru, lalu klik Simpan kata sandi baru."),
+         ("Ganti PIN", "Isi PIN sekarang, PIN baru (6 angka), dan Ulangi PIN baru, lalu klik Simpan PIN baru."),
          ("Keluar", "Tombol Keluar ada di bagian bawah menu samping.")],
-        ["Buka menu Profil Saya.", "Untuk mengubah nomor WhatsApp: klik Edit Nomor WhatsApp, isi nomor baru, lalu klik Simpan.", "Isi tiga kolom kata sandi.", "Klik Simpan kata sandi baru.", "Untuk mengakhiri sesi, klik Keluar di menu samping."],
-        ["Nomor WhatsApp baru tersimpan di database dan tetap tampil setelah Anda keluar lalu masuk kembali.", "Kata sandi baru berlaku pada login berikutnya.", "Setelah Keluar, Anda kembali ke halaman login."],
-        ["Muncul pesan hijau Nomor WhatsApp berhasil diperbarui atau Kata sandi berhasil diganti."],
+        ["Buka menu Profil Saya.", "Untuk mengubah nomor WhatsApp: klik Edit Nomor WhatsApp, isi nomor baru, lalu klik Simpan.", "Isi tiga kolom PIN.", "Klik Simpan PIN baru.", "Untuk mengakhiri sesi, klik Keluar di menu samping."],
+        ["Nomor WhatsApp baru tersimpan di database dan tetap tampil setelah Anda keluar lalu masuk kembali.", "PIN baru berlaku pada login berikutnya.", "Setelah Keluar, Anda kembali ke halaman login."],
+        ["Muncul pesan hijau Nomor WhatsApp berhasil diperbarui atau PIN berhasil diganti."],
         [("Pesan Format nomor WhatsApp tidak sesuai", "Gunakan nomor seluler Indonesia, misalnya 0812xxxxxxxx atau +62 812xxxxxxxx. Nomor tidak boleh berisi huruf."),
-         ("Pesan Kata sandi sekarang salah", "Ketik ulang dengan teliti."),
-         ("Pesan minimal 8 karakter dan kedua isian harus sama", "Perpanjang kata sandi dan ketik sama persis pada kolom ulangi."),
-         ("Lupa kata sandi", "Minta Pengurus membuatkan kata sandi sementara yang baru.")]),
+         ("Pesan PIN sekarang salah", "Ketik ulang dengan teliti."),
+         ("Pesan PIN harus 6 angka atau kedua isian harus sama", "Ketik 6 angka dan samakan persis dengan kolom ulangi."),
+         ("Lupa PIN", "Minta Pengurus mengatur ulang PIN lewat menu Data Pengguna.")]),
 
     "Panduan Penggunaan": G(
         "Berisi tutorial lengkap menu yang tersedia untuk Nasabah.",
@@ -433,7 +413,7 @@ PENGEPUL = {
          ("Buka halaman", "Membuka halaman yang berkaitan dengan aktivitas itu dan sekaligus menandai notifikasi sebagai dibaca."),
          ("Tandai dibaca", "Menandai satu notifikasi sebagai dibaca tanpa membuka halamannya."),
          ("Tampilkan lebih banyak", "Muncul jika notifikasi lebih dari 20, untuk memuat yang lebih lama.")],
-        ["Lihat angka di menu Notifikasi atau tombol Notifikasi di atas halaman. Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
+        ["Lihat angka di menu Notifikasi (di bawah Beranda, pada panel menu). Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
         ["Notifikasi berubah menjadi sudah dibaca dan angka pada menu berkurang.", "Notifikasi tetap tersimpan sehingga tidak hilang saat halaman dimuat ulang atau Anda berpindah halaman.", "Jumlah angka diperiksa otomatis setiap 15 detik, jadi notifikasi dari aktivitas pengguna lain akan muncul sendiri tanpa perlu muat ulang."],
         ["Angka pada menu berkurang dan label Baru hilang dari kartu."],
         [("Tidak ada notifikasi padahal sudah mengangkut sampah", "Penjualan dicatat oleh Pengurus. Notifikasi muncul setelah Pengurus menyimpannya."),
@@ -475,19 +455,19 @@ PENGEPUL = {
          ("Status Dibatalkan", "Pengurus membatalkan catatan itu karena ada koreksi.")]),
 
     "Profil Saya": G(
-        "Melihat data akun, memperbarui nomor WhatsApp sendiri, dan mengganti kata sandi.",
+        "Melihat data akun, memperbarui nomor WhatsApp sendiri, dan mengganti PIN.",
         "Pengepul.",
-        ["Kata sandi yang sekarang.", "Nomor WhatsApp aktif yang ingin didaftarkan (jika ingin mengubah nomor)."],
-        [("Kartu Nama, Nomor WhatsApp, Email, dan Peran", "Data akun Anda. Nama dan email dikelola Pengurus; Nomor WhatsApp dapat Anda ubah sendiri."),
+        ["PIN yang sekarang.", "Nomor WhatsApp aktif yang ingin didaftarkan (jika ingin mengubah nomor)."],
+        [("Kartu Nama, Nomor WhatsApp, dan Peran", "Data akun Anda. Nama dikelola Pengurus; Nomor WhatsApp dapat Anda ubah sendiri. Keduanya dipakai untuk masuk."),
          ("Edit Nomor WhatsApp", "Klik untuk membuka isian Nomor WhatsApp baru, lalu klik Simpan (atau Batal untuk membatalkan). Nomor boleh diawali 08, 628, atau +62. Anda hanya dapat mengubah nomor milik akun Anda sendiri."),
-         ("Ganti kata sandi", "Isi Kata sandi sekarang, Kata sandi baru (minimal 8 karakter), dan Ulangi kata sandi baru, lalu klik Simpan kata sandi baru."),
+         ("Ganti PIN", "Isi PIN sekarang, PIN baru (6 angka), dan Ulangi PIN baru, lalu klik Simpan PIN baru."),
          ("Keluar", "Tombol Keluar ada di bagian bawah menu samping.")],
-        ["Buka menu Profil Saya.", "Untuk mengubah nomor WhatsApp: klik Edit Nomor WhatsApp, isi nomor baru, lalu klik Simpan.", "Isi tiga kolom kata sandi.", "Klik Simpan kata sandi baru.", "Untuk mengakhiri sesi, klik Keluar di menu samping."],
-        ["Nomor WhatsApp baru tersimpan di database dan tetap tampil setelah Anda keluar lalu masuk kembali.", "Kata sandi baru berlaku pada login berikutnya."],
-        ["Muncul pesan hijau Nomor WhatsApp berhasil diperbarui atau Kata sandi berhasil diganti."],
+        ["Buka menu Profil Saya.", "Untuk mengubah nomor WhatsApp: klik Edit Nomor WhatsApp, isi nomor baru, lalu klik Simpan.", "Isi tiga kolom PIN.", "Klik Simpan PIN baru.", "Untuk mengakhiri sesi, klik Keluar di menu samping."],
+        ["Nomor WhatsApp baru tersimpan di database dan tetap tampil setelah Anda keluar lalu masuk kembali.", "PIN baru berlaku pada login berikutnya."],
+        ["Muncul pesan hijau Nomor WhatsApp berhasil diperbarui atau PIN berhasil diganti."],
         [("Pesan Format nomor WhatsApp tidak sesuai", "Gunakan nomor seluler Indonesia, misalnya 0812xxxxxxxx atau +62 812xxxxxxxx. Nomor tidak boleh berisi huruf."),
-         ("Pesan Kata sandi sekarang salah", "Ketik ulang dengan teliti."),
-         ("Lupa kata sandi", "Minta Pengurus membuatkan kata sandi sementara yang baru.")]),
+         ("Pesan PIN sekarang salah", "Ketik ulang dengan teliti."),
+         ("Lupa PIN", "Minta Pengurus mengatur ulang PIN lewat menu Data Pengguna.")]),
 
     "Panduan Penggunaan": G(
         "Berisi tutorial lengkap menu yang tersedia untuk Pengepul.",
@@ -501,15 +481,107 @@ PENGEPUL = {
 
 
 
+
+# =====================================================================
+# PANDUAN UMUM (sebelum login) dan halaman baru versi 2.0
+# =====================================================================
+PANDUAN_UMUM = [
+    ("1. Apa itu EcoLedger Darling", [
+        ("p", "EcoLedger Darling adalah aplikasi untuk membantu kegiatan **Bank Sampah Darling Berseri**. Sampah yang disetorkan warga ditimbang dan dicatat, nilainya dihitung otomatis dari jenis, berat, dan harga, lalu masuk ke tabungan Nasabah."),
+        ("p", "Aplikasi juga mencatat penjualan sampah kepada pengepul, stok sampah, pengeluaran, dan laporan, sehingga pencatatan lebih teratur dan mudah diperiksa.")]),
+    ("2. Siapa saja yang menggunakan aplikasi", [
+        ("u", ["**Pengurus**: petugas Bank Sampah yang mencatat dan mengelola kegiatan sehari-hari.",
+               "**Nasabah**: warga yang menabung sampah.",
+               "**Pengepul**: pembeli sampah yang datang mengangkut sampah dari Bank Sampah."]),
+        ("p", "Akun dibuat oleh Pengurus. Pendaftaran tidak terbuka untuk umum.")]),
+    ("3. Perbedaan Pengurus, Nasabah, dan Pengepul", [
+        ("u", ["**Pengurus** dapat mencatat setoran, mengelola data Nasabah, memproses penarikan saldo, mencatat penjualan ke pengepul, mengatur stok dan harga, mencatat pengeluaran, dan melihat laporan. Hak akses Pengurus dapat berbeda-beda sesuai tugasnya.",
+               "**Nasabah** dapat melihat saldo tabungan dan riwayat setoran, menyetujui setoran, mengajukan penarikan saldo, serta memperbarui profil dan nomor WhatsApp. Nasabah hanya melihat datanya sendiri.",
+               "**Pengepul** dapat melihat perkiraan stok dan riwayat penjualan yang terkait dengannya. Pengepul tidak dapat melihat harga beli, saldo Nasabah, kas, atau pengeluaran."])]),
+    ("4. Cara masuk ke aplikasi", [
+        ("n", ["Klik **Masuk ke Aplikasi** di halaman awal.",
+               "Pilih jenis akun Anda: Pengurus, Nasabah, atau Pengepul.",
+               "Isi **Nama Lengkap**, **Nomor WhatsApp**, dan **PIN** (6 angka), lalu klik tombol Masuk. Huruf besar atau kecil pada nama tidak berpengaruh.",
+               "Jika PIN Anda masih sementara dari Pengurus, aplikasi meminta Anda membuat PIN baru terlebih dahulu.",
+               "Lupa PIN? Minta Pengurus mengatur ulang PIN Anda."]),
+        ("p", "Tidak perlu email. Akun dibuat oleh Pengurus; jika belum punya akun, hubungi Pengurus Bank Sampah Darling Berseri.")]),
+    ("5. Gambaran penggunaan aplikasi", [
+        ("n", ["Nasabah membawa sampah ke Bank Sampah. Pengurus menimbang dan mencatat setoran di aplikasi.",
+               "Nasabah memeriksa dan menyetujui setoran (di lokasi atau lewat akunnya).",
+               "Jika metodenya Tabung, nilai setoran masuk ke saldo Nasabah. Nasabah dapat mengajukan penarikan saldo kapan saja.",
+               "Saat pengepul datang, Pengurus mencatat penjualan. Stok sampah kembali nol dan kas diperbarui.",
+               "Pengurus melihat ringkasan dan laporan di dashboard."]),
+        ("p", "Setelah masuk, menu **Panduan Penggunaan** di panel menu berisi tutorial lengkap sesuai jenis akun Anda, dan ikon **?** di atas setiap halaman menjelaskan halaman yang sedang dibuka.")]),
+]
+
+PENGURUS["Import Data Nasabah"] = G(
+    "Memasukkan banyak Nasabah beserta saldo awalnya sekaligus dari berkas Excel atau CSV, tanpa mengisi rincian jenis sampah.",
+    "Pengurus Utama dan Pengurus Keuangan.",
+    ["Template dari tombol Unduh template Excel atau Unduh template CSV, diisi dengan kolom nama, nomor_whatsapp, dan saldo_awal (kolom pin dan email boleh dikosongkan).",
+     "Nomor ID Nasabah tidak perlu diisi; dibuat otomatis (NSB-0001, dst.)."],
+    [("Unduh template", "Berkas kosong berisi judul kolom dan petunjuk pengisian. Lembar Petunjuk di berkas Excel tidak ikut diimpor."),
+     ("Unggah berkas", "Pilih berkas .xlsx atau .csv (maksimal 2 MB dan 2000 baris)."),
+     ("Pratinjau", "Setiap baris diberi status: Akan dibuat, Sudah terdaftar, atau Bermasalah, lengkap dengan keterangan. Belum ada data yang disimpan pada tahap ini."),
+     ("Perbarui juga akun yang sudah terdaftar", "Tidak dicentang: akun lama dilewati. Dicentang: nomor WhatsApp hanya diisi jika masih kosong, dan saldo awal dicatat hanya jika akun itu belum punya saldo awal. Akun lama tidak pernah ditimpa."),
+     ("Buat PIN acak", "Jika dicentang, tiap akun baru yang PIN-nya kosong di berkas mendapat PIN sementara 6 angka, dan Anda dapat mengunduh daftarnya satu kali. Nasabah diminta menggantinya saat masuk pertama kali."),
+     ("Simpan data ke aplikasi", "Aktif setelah pratinjau dicentang diperiksa. Cadangan dibuat otomatis sebelum data disimpan.")],
+    ["Buka menu Import Data Nasabah.", "Unduh template dan isi data Nasabah.", "Unggah berkas.", "Periksa pratinjau. Perbaiki baris Bermasalah di berkas jika perlu, lalu unggah ulang.",
+     "Centang pernyataan sudah memeriksa, lalu klik Simpan data ke aplikasi.", "Baca hasil import, unduh daftar PIN bila dibuat, lalu klik Selesai."],
+    ["Nasabah baru dibuat dengan Nomor ID otomatis. Saldo awal langsung masuk ke saldo tabungan sebagai Saldo awal, bukan setoran sampah, sehingga tidak muncul di riwayat setoran dan tidak mengubah pembelian, stok, atau net kas."],
+    ["Muncul ringkasan jumlah berhasil, diperbarui, dilewati, dan bermasalah.", "Nasabah tampil di menu Nasabah beserta saldonya."],
+    [("Baris bermasalah", "Baca kolom Keterangan: biasanya nomor WhatsApp kosong atau tidak valid, kombinasi nama + nomor ganda, PIN terlalu mudah ditebak, atau saldo bukan angka bulat."),
+     ("Mengunggah berkas yang sama dua kali", "Aman: akun yang sudah terdaftar dilewati, sehingga tidak ada data ganda.")],
+    "Saldo awal dicatat sekali per Nasabah. Untuk menambah saldo setelahnya, gunakan setoran biasa.")
+
+PENGURUS["Riwayat Aktivitas"] = G(
+    "Melihat siapa melakukan apa dan kapan, serta riwayat login.",
+    "Pengurus Utama.",
+    ["Tidak ada yang perlu disiapkan."],
+    [("Pelaku, Jenis aktivitas, Cari kata", "Menyaring catatan."), ("Tabel aktivitas", "Waktu, nama Pengurus, level, jenis aktivitas, dan rincian."), ("Riwayat login", "Waktu, nama dan nomor WhatsApp (sebagian disamarkan), hasil masuk atau gagal masuk. PIN tidak pernah disimpan atau dicatat.")],
+    ["Buka menu Riwayat Aktivitas.", "Pilih pelaku atau jenis aktivitas bila ingin menyaring.", "Buka tab Riwayat login untuk melihat percobaan masuk."],
+    ["Tidak ada perubahan data."], ["Catatan terbaru ada paling atas."],
+    [("Aktivitas lama tidak ada", "Riwayat menyimpan 3000 catatan terbaru.")])
+
+PENGURUS["Update & Pengumuman"] = G(
+    "Menulis informasi yang tampil di bagian Update Terbaru pada halaman awal aplikasi.",
+    "Pengurus Utama.",
+    ["Informasi yang benar-benar sudah resmi untuk diumumkan."],
+    [("Judul, Kategori, Tanggal publikasi, Deskripsi", "Isi informasi yang akan tampil."), ("Status Terbit atau Draf", "Hanya Terbit yang tampil untuk pengunjung. Draf tersimpan tanpa tampil."),
+     ("Ubah, Tarik ke draf, Terbitkan, Hapus", "Mengelola update yang sudah ada. Hapus meminta konfirmasi.")],
+    ["Buka menu Update & Pengumuman.", "Isi judul, pilih kategori dan tanggal, tulis deskripsi.", "Pilih status Terbit lalu klik Simpan update."],
+    ["Update berstatus Terbit langsung tampil di halaman awal, urut dari yang terbaru."], ["Muncul pesan Update disimpan."],
+    [("Update tidak tampil di halaman awal", "Pastikan statusnya Terbit dan tanggal publikasinya sudah tiba.")],
+    "Jika belum ada update yang diterbitkan, halaman awal menampilkan keadaan kosong yang rapi.")
+
+# halaman yang sudah ada: penyesuaian isi untuk versi 2.0
+PENGURUS["Data Pengguna"] = G(
+    "Mendaftarkan Nasabah dan Pengepul, serta (untuk Pengurus Utama) mengelola akun Pengurus lengkap dengan level hak akses. Pendaftaran hanya dilakukan di sini.",
+    "Pengurus Utama (semua akun) dan Pengurus Operasional (hanya Nasabah dan Pengepul).",
+    ["Nama lengkap dan Nomor WhatsApp orang yang akan didaftarkan. Untuk akun Pengurus, tentukan levelnya.", "Email tidak wajib dan tidak dipakai untuk masuk."],
+    [("Tabel akun", "Nomor ID, nama, nomor WhatsApp, peran, level, status, kesiapan masuk, email (opsional), dan terakhir masuk. PIN tidak pernah ditampilkan."),
+     ("Buat akun baru", "Isi Nama lengkap, Nomor WhatsApp, Peran. Untuk Pengurus pilih Level: Pengurus Utama (semua menu), Pengurus Operasional (setoran, nasabah, stok, harga), atau Pengurus Keuangan (penarikan, penjualan, pengeluaran, laporan, import saldo). Saldo awal bersifat opsional untuk Nasabah. Pilih PIN otomatis (disarankan) atau tentukan sendiri."),
+     ("PIN sementara", "Ditampilkan satu kali setelah akun dibuat atau PIN diatur ulang. Sampaikan secara pribadi. Secara bawaan pengguna diminta menggantinya saat masuk pertama kali."),
+     ("Kelola akun", "Atur ulang PIN, aktifkan atau nonaktifkan akun, ubah data akun (nama, nomor WhatsApp, email), catat saldo awal bila belum ada, serta ubah peran dan level (Pengurus Utama). Tindakan penting meminta konfirmasi Ya atau Batal.")],
+    ["Buka menu Data Pengguna.", "Isi data pada Buat akun baru lalu klik Buat akun.", "Catat PIN yang tampil dan sampaikan ke pemilik akun.",
+     "Untuk mengubah akun lain, pilih akunnya di Kelola akun lalu pilih tindakan dan konfirmasi."],
+    ["Akun baru bisa langsung masuk dengan Nama + Nomor WhatsApp + PIN. Akun nonaktif tidak bisa masuk. Setiap Pengurus tercatat dengan namanya sendiri di Riwayat Aktivitas."],
+    ["Akun muncul di tabel dan tercatat di Riwayat Aktivitas."],
+    [("Tidak dapat menonaktifkan akun", "Pengurus Utama terakhir yang aktif tidak dapat dinonaktifkan atau diturunkan levelnya."),
+     ("Nama dan nomor WhatsApp sudah terdaftar", "Dalam satu jenis akun, kombinasi nama + nomor WhatsApp harus unik agar tidak tertukar saat masuk. Pastikan orangnya belum terdaftar, atau bedakan nama."),
+     ("PIN ditolak", "PIN terdiri dari tepat 6 angka dan tidak boleh pola mudah ditebak seperti 123456 atau 111111.")])
+
+
 def _notif_setelah_beranda(d):
     """Urutkan agar halaman Notifikasi tepat di bawah Beranda, seperti urutan menu di aplikasi."""
     hasil = {}
     for k, v in d.items():
-        if k == "Notifikasi":
+        if k in ("Notifikasi", "Panduan Penggunaan"):
             continue
         hasil[k] = v
         if k == "Beranda":
             hasil["Notifikasi"] = d["Notifikasi"]
+            if "Panduan Penggunaan" in d:
+                hasil["Panduan Penggunaan"] = d["Panduan Penggunaan"]
     return hasil
 
 
@@ -520,57 +592,22 @@ PANDUAN = {"Pengurus": PENGURUS, "Nasabah": NASABAH, "Pengepul": PENGEPUL}
 JUDUL = {("Pengurus", "Beranda"): "Beranda (Ringkasan Dashboard)"}
 
 # =====================================================================
-# MULAI CEPAT dan MODE DEMO
+# MULAI CEPAT
 # =====================================================================
 MULAI_CEPAT = [
-    ("Masuk ke aplikasi", ["Buka alamat aplikasi.", "Pilih jenis akun: Pengurus, Nasabah, atau Pengepul.", "Isi Email dan Kata sandi, lalu klik tombol Masuk sebagai....",
-                           "Jika akun Anda baru dibuat, aplikasi meminta Anda membuat kata sandi baru terlebih dahulu.",
-                           "Jenis akun yang dipilih harus sama dengan jenis akun Anda. Jika tidak, muncul pesan Jenis akun tidak sesuai."]),
+    ("Masuk ke aplikasi", ["Buka alamat aplikasi.", "Pilih jenis akun: Pengurus, Nasabah, atau Pengepul.", "Isi Nama Lengkap, Nomor WhatsApp, dan PIN (6 angka), lalu klik Masuk. Huruf besar atau kecil pada nama tidak berpengaruh.",
+                           "Jika PIN Anda masih sementara dari Pengurus, aplikasi meminta Anda membuat PIN baru terlebih dahulu.",
+                           "Jenis akun yang dipilih harus sama dengan jenis akun Anda. Jika ada isian yang tidak sesuai, muncul pesan Nama, nomor WhatsApp, atau PIN tidak sesuai. Setelah beberapa kali gagal, masuk ditahan sementara."]),
     ("Memakai menu", ["Menu ada di panel hijau di sisi kiri. Klik nama menu untuk membuka halamannya.",
                       "Di HP dan tablet, panel menu disembunyikan. Klik ikon panah di pojok kiri atas layar untuk membukanya, dan ikon yang sama untuk menutupnya.",
                       "Untuk keluar, klik Keluar di bagian bawah panel menu."]),
     ("Meminta bantuan", ["Klik ikon tanda tanya (?) di bagian atas halaman untuk penjelasan halaman yang sedang dibuka.",
                          "Buka menu Panduan Penggunaan di panel menu untuk tutorial lengkap seluruh halaman.",
                          "Menu Panduan Penggunaan juga bisa dibuka lewat tombol di halaman Profil Saya (Nasabah dan Pengepul) atau Pengaturan (Pengurus)."]),
-    ("Notifikasi", ["Menu Notifikasi (di bawah Beranda) dan tombol Notifikasi di atas halaman menampilkan angka jumlah yang belum dibaca.",
+    ("Notifikasi", ["Menu Notifikasi (di bawah Beranda) menampilkan angka jumlah yang belum dibaca.",
                     "Klik salah satunya untuk membaca pemberitahuan, lalu klik Buka halaman untuk langsung menuju halaman yang berkaitan.",
                     "Gunakan Tandai Semua Dibaca untuk membersihkan angka. Riwayat tetap bisa dilihat lewat pilihan Semua riwayat."]),
-    ("Lupa kata sandi", ["Minta Pengurus membuatkan kata sandi sementara yang baru lewat menu Data Pengguna."]),
-]
-
-DEMO = [
-    ("1. Cara masuk", ["Di halaman login, gulir ke kotak Ingin mencoba dulu? lalu klik Masuk sebagai Demo.",
-                       "Tidak perlu email, kata sandi, atau pendaftaran.",
-                       "Anda langsung masuk sebagai Pengurus Demo. Pita kuning bertuliskan MODE DEMO tampil di atas setiap halaman, dan label MODE DEMO tampil di menu samping."]),
-    ("2. Berpindah tampilan Pengurus, Nasabah, dan Pengepul", ["Pada bagian atas halaman, cari Lihat tampilan sebagai.",
-                       "Klik Pengurus, Nasabah, atau Pengepul. Menu dan halaman langsung berganti sesuai peran itu.",
-                       "Data simulasi tetap sama saat berpindah peran, jadi hasil kerja di satu peran bisa dilihat di peran lain."]),
-    ("3. Menjelajahi menu", ["Klik setiap menu di panel kiri.", "Klik ikon tanda tanya (?) pada halaman mana pun jika ingin tahu fungsinya.",
-                              "Halaman tertentu di Mode Demo bersifat terbatas: Pengaturan dan Profil Saya tidak menyimpan perubahan akun, kata sandi, atau penyimpanan data."]),
-    ("4. Mencoba simulasi setoran", ["Pilih tampilan Pengurus lalu buka menu Input Setoran.", "Pilih nasabah, metode, isi jenis dan jumlah sampah.",
-                                      "Pilih Nasabah setuju lewat akunnya lalu klik Simpan & Kirim ke Nasabah. Setoran akan menunggu persetujuan.",
-                                      "Setoran terlihat di menu Kelola Setoran dan di Beranda pada kotak Menunggu Persetujuan."]),
-    ("5. Mencoba simulasi persetujuan Nasabah", ["Pilih tampilan Nasabah (akun Nasabah Demo).", "Buka menu Persetujuan Setoran.",
-                                                  "Buka Lihat Rincian, centang kotak pencocokan, lalu klik Setujui Setoran.",
-                                                  "Lihat saldo di Beranda atau Saldo Saya. Saldo bertambah jika setoran bermetode Tabung."]),
-    ("6. Mencoba simulasi penarikan saldo", ["Sebagai Nasabah, buka Saldo Saya, isi Nominal, klik Kirim pengajuan.",
-                                              "Pindah ke tampilan Pengurus lalu buka menu Penarikan Saldo.",
-                                              "Klik Setujui pengajuan, isi jadwal lalu Simpan jadwal, kemudian klik Konfirmasi Pembayaran Selesai.",
-                                              "Kembali ke tampilan Nasabah dan lihat Riwayat Penarikan serta saldo yang berkurang.",
-                                              "Sudah ada satu pengajuan dari nasabah contoh (Budi Contoh) yang bisa langsung Anda proses."]),
-    ("7. Mencoba simulasi pencatatan penjualan Pengepul", ["Pencatatan penjualan dilakukan Pengurus. Pilih tampilan Pengurus lalu buka Penjualan Pengepul.",
-                                                            "Pilih Pengepul Demo, isi Berat dan Harga, centang konfirmasi, lalu klik Simpan penjualan.",
-                                                            "Pindah ke tampilan Pengepul lalu buka Riwayat Penjualan untuk melihat catatannya, dan Perkiraan Stok yang kembali nol."]),
-    ("8. Melihat dashboard dan laporan", ["Tampilan Pengurus, menu Beranda: lihat kartu kas dan grafik yang ikut berubah setelah simulasi.",
-                                           "Tampilan Pengurus, menu Laporan: pilih jenis laporan dan periode, lalu coba Unduh CSV.",
-                                           "Berkas CSV yang terunduh berisi data simulasi."]),
-    ("9. Mencoba notifikasi", ["Lonceng Notifikasi sudah berisi beberapa contoh. Aktivitas yang Anda coba di langkah 4 sampai 7 juga menghasilkan notifikasi sungguhan di Mode Demo.",
-                               "Contoh: setelah Pengurus mengirim setoran ke nasabah, pindah ke tampilan Nasabah. Angka pada Notifikasi bertambah dan ada notifikasi Setoran baru perlu diperiksa.",
-                               "Klik Buka halaman untuk menuju Persetujuan Setoran, atau Tandai Semua Dibaca untuk membersihkan angka."]),
-    ("10. Tentang data simulasi", ["Semua nama, saldo, dan transaksi di Mode Demo adalah data fiktif yang dibuat khusus untuk percobaan.",
-                                  "Data hanya ada di sesi Anda dan terpisah dari data asli. Apa pun yang Anda lakukan tidak mengubah saldo, stok, riwayat, atau data pengguna yang sebenarnya.",
-                                  "Klik Atur ulang data demo untuk mengembalikan data simulasi ke kondisi awal. Data demo juga kembali awal setiap kali Anda masuk sebagai Demo.",
-                                  "Untuk keluar dari Mode Demo, klik Keluar di menu samping."]),
+    ("Lupa PIN", ["Minta Pengurus mengatur ulang PIN Anda lewat menu Data Pengguna."]),
 ]
 
 

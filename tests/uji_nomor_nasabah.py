@@ -131,30 +131,37 @@ tulis_db(data_lama())
 at = sesi(P1); at = menu(at, "Data Pengguna")
 
 
+ALIAS, _WA = {}, [0]
+
+
 def buat(at, nama, email, peran):
-    t = {x.label: x for x in at.text_input}
-    t["Nama"].input(nama); t["Email"].input(email)
-    next(r for r in at.radio if r.label == "Peran").set_value(peran)
-    next(b for b in at.button if b.label == "Buat akun").click()
-    return at.run()
+    """Membuat akun lewat form 2.1 (Nama + WhatsApp). `email` hanya label uji; kunci akun sebenarnya dicatat di ALIAS."""
+    sebelum = {u["email"] for u in baca_db()["users"]}
+    _WA[0] += 1
+    at.text_input(key="ak_nama").set_value(nama); at.text_input(key="ak_hp").set_value(f"08129990{_WA[0]:04d}")
+    at.radio(key="ak_peran").set_value(peran); at.run()
+    at.button(key="ak_buat").click(); at.run()
+    baru = {u["email"] for u in baca_db()["users"]} - sebelum
+    if baru: ALIAS[email] = baru.pop()
+    return at
 
 
 at = buat(at, "Nakeisha Aulia Zahra", "nakeisha3@uji.id", "Nasabah")
 dn = baca_db(); nn = nomor_user(dn)
-cek("2.1 Nasabah baru (nama sama dengan yang lama) otomatis mendapat NSB-0004", nn["nakeisha3@uji.id"] == "NSB-0004", nn)
+cek("2.1 Nasabah baru (nama sama dengan yang lama) otomatis mendapat NSB-0004", nn[ALIAS["nakeisha3@uji.id"]] == "NSB-0004", nn)
 at = buat(at, "Pengepul Baru", "pengepul2@uji.id", "Pengepul")
 at = buat(at, "Pengurus Baru", "pengurus2@uji.id", "Pengurus")
 nn = nomor_user(baca_db())
-cek("2.2 akun Pengepul dan Pengurus baru tidak mendapat Nomor Nasabah", nn["pengepul2@uji.id"] is None and nn["pengurus2@uji.id"] is None, nn)
+cek("2.2 akun Pengepul dan Pengurus baru tidak mendapat Nomor Nasabah", nn[ALIAS["pengepul2@uji.id"]] is None and nn[ALIAS["pengurus2@uji.id"]] is None, nn)
 at = buat(at, "Nasabah Lagi", "lagi@uji.id", "Nasabah")
 nn = nomor_user(baca_db())
-cek("2.3 Nasabah berikutnya NSB-0005 (berurutan, tanpa lompat dan tanpa ganda)", nn["lagi@uji.id"] == "NSB-0005", nn)
+cek("2.3 Nasabah berikutnya NSB-0005 (berurutan, tanpa lompat dan tanpa ganda)", nn[ALIAS["lagi@uji.id"]] == "NSB-0005", nn)
 vals = [v for v in nn.values() if v]
 cek("2.4 seluruh nomor unik", len(vals) == len(set(vals)), vals)
 at = menu(at, "Data Pengguna")
 tb = at.dataframe[0].value
-cek("2.5 tabel Data Pengguna menampilkan kolom Nomor Nasabah", "Nomor Nasabah" in tb.columns and "NSB-0004" in set(tb["Nomor Nasabah"]), list(tb.columns))
-cek("2.6 kolom lama Data Pengguna tetap ada", all(k in tb.columns for k in ("Nama", "Email", "Peran", "Status", "Login")))
+cek("2.5 tabel Data Pengguna menampilkan kolom Nomor Nasabah", "Nomor ID" in tb.columns and "NSB-0004" in set(tb["Nomor ID"]), list(tb.columns))
+cek("2.6 kolom lama Data Pengguna tetap ada", all(k in tb.columns for k in ("Nama", "Nomor WhatsApp", "Peran", "Status", "Masuk")))
 
 # ======================================================================
 # 3. Profil Nasabah / Pengepul
@@ -164,7 +171,7 @@ at = sesi(A); at = menu(at, "Profil Saya")
 cek("3.1 Profil Nasabah A menampilkan Nomor Nasabah NSB-0001", "Nomor Nasabah" in md(at) and "NSB-0001" in md(at))
 at = sesi(B); at = menu(at, "Profil Saya")
 cek("3.2 Profil Nasabah B (nama sama) menampilkan NSB-0002, bukan NSB-0001", "NSB-0002" in md(at) and "NSB-0001" not in md(at))
-cek("3.3 profil tetap memuat Nama, Email, Peran dan form ganti kata sandi", all(k in md(at) for k in ("Nama", "Email", "Peran")) and any(b.label == "Simpan kata sandi baru" for b in at.button))
+cek("3.3 profil tetap memuat Nama, Peran dan form ganti PIN", all(k in md(at) for k in ("Nama", "Peran")) and any(b.label == "Simpan PIN baru" for b in at.button))
 at = sesi(G); at = menu(at, "Profil Saya")
 cek("3.4 Profil Pengepul tidak memuat Nomor Nasabah", "Nomor Nasabah" not in md(at))
 at = sesi(A)
@@ -177,7 +184,7 @@ for hal in ("Riwayat Setoran", "Saldo Saya", "Riwayat Penarikan"):
 # ======================================================================
 at = sesi(P1); at = menu(at, "Nasabah")
 tb = at.dataframe[0].value
-cek("4.1 daftar Nasabah menampilkan Nomor Nasabah, Nama, Email, Saldo", list(tb.columns) == ["Nomor Nasabah", "Nama", "Email", "Saldo"], list(tb.columns))
+cek("4.1 daftar Nasabah menampilkan Nomor Nasabah, Nama, Nomor WhatsApp, Saldo", list(tb.columns) == ["Nomor Nasabah", "Nama", "Nomor WhatsApp", "Saldo"], list(tb.columns))
 cek("4.2 dua Nasabah bernama sama terlihat berbeda lewat nomor", sorted(tb["Nomor Nasabah"]) == ["NSB-0001", "NSB-0002", "NSB-0003"])
 
 
@@ -187,13 +194,13 @@ def cari(at, q):
 
 
 at = cari(at, "NSB-0002"); tb = at.dataframe[0].value
-cek("4.3 cari berdasarkan Nomor Nasabah (NSB-0002) -> hanya B", list(tb["Email"]) == [B], tb.to_dict())
+cek("4.3 cari berdasarkan Nomor Nasabah (NSB-0002) -> hanya B", list(tb["Nomor Nasabah"]) == ["NSB-0002"], tb.to_dict())
 at = cari(at, "0001"); tb = at.dataframe[0].value
-cek("4.4 cari sebagian nomor (0001) -> hanya A", list(tb["Email"]) == [A])
+cek("4.4 cari sebagian nomor (0001) -> hanya A", list(tb["Nomor Nasabah"]) == ["NSB-0001"])
 at = cari(at, "nakeisha"); tb = at.dataframe[0].value
-cek("4.5 cari berdasarkan nama -> kedua Nakeisha", sorted(tb["Email"]) == [A, B])
+cek("4.5 cari berdasarkan nama -> kedua Nakeisha", sorted(tb["Nomor Nasabah"]) == ["NSB-0001", "NSB-0002"])
 at = cari(at, "jihan"); tb = at.dataframe[0].value
-cek("4.6 cari nama lain -> hanya Jihan", list(tb["Email"]) == [C])
+cek("4.6 cari nama lain -> hanya Jihan", list(tb["Nomor Nasabah"]) == ["NSB-0003"])
 at = cari(at, "tidak ada"); 
 cek("4.7 pencarian kosong menampilkan pesan, tanpa error", not at.exception and any("Tidak ada nasabah" in i.value for i in at.info), at.exception)
 at = cari(at, "")
@@ -255,6 +262,7 @@ cek("6.5 pilihan Nasabah (penarikan langsung) memuat nama + nomor", all("NSB-" i
 sb.select_index(1); at.run()
 next(n for n in at.number_input if n.label.startswith("Jumlah diambil")).set_value(1000); at.run()
 next(b for b in at.button if b.label == "Proses penarikan").click(); at.run()
+next(b for b in at.button if b.label == "Ya, proses penarikan").click(); at.run()
 dw = baca_db()["wd"][-1]
 cek("6.6 penarikan langsung untuk 'Nakeisha' kedua tercatat atas B", dw["email"] == B and dw["jumlah"] == 1000, dw)
 tabs = [x.value for x in at.dataframe]
@@ -301,18 +309,12 @@ tb = at.dataframe[0].value
 cek("8.5 Laporan 'Saldo nasabah' membedakan dua nama sama lewat Nomor_Nasabah", sorted(tb["Nomor_Nasabah"]) == ["NSB-0001", "NSB-0002", "NSB-0003"], tb.to_dict())
 
 # ======================================================================
-# 9. Mode Demo
+# 9. Mode Demo sudah dihapus (2.1): halaman awal tidak lagi menawarkannya
 # ======================================================================
-tulis_db(data_lama()); prod_sebelum = baca_db()
+tulis_db(data_lama())
 at = AppTest.from_file(APP, default_timeout=120).run()
-next(b for b in at.button if b.label == "Masuk ke Aplikasi").click(); at.run()  # penyesuaian alur Intro
-next(b for b in at.button if b.label == "Masuk sebagai Demo").click(); at.run()
-at = menu(at, "Nasabah")
-tb = at.dataframe[0].value
-nom = list(tb["Nomor Nasabah"])
-cek("9.1 Mode Demo: seluruh Nasabah demo mendapat nomor unik", len(nom) >= 3 and all(n.startswith("NSB-") for n in nom) and len(set(nom)) == len(nom), nom)
-prod_sesudah = baca_db()
-cek("9.2 data demo tidak menyentuh database produksi (setoran, penarikan, pengajuan, pengguna sama persis)", all(prod_sesudah[k] == prod_sebelum[k] or k == "users" for k in ("dep", "wd", "wr", "sales", "exp")) and [u["email"] for u in prod_sesudah["users"]] == [u["email"] for u in prod_sebelum["users"]])
+next(b for b in at.button if b.label == "Masuk ke Aplikasi").click(); at.run()
+cek("9.1 halaman pilih akun tidak menawarkan Masuk sebagai Demo", not any("Demo" in b.label for b in at.button) and not at.exception)
 
 # ======================================================================
 # 10. Unit: pastikan_nomor tidak mengubah data bila sudah lengkap

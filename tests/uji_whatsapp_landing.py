@@ -7,10 +7,11 @@ os.chdir(ROOT); sys.path.insert(0, ROOT)
 DB = os.path.join(tempfile.mkdtemp(), "wa.db")
 os.environ["BANKSAMPAH_DB"] = DB
 import streamlit as st
+import akun
 from streamlit.testing.v1 import AppTest
 APP = os.path.join(ROOT, "app.py")
 
-PW = "rahasia123"
+PW = "482915"  # PIN uji
 P1, A, B, G = "pengurus@uji.id", "nakeisha@uji.id", "jihan@uji.id", "pengepul@uji.id"
 HASIL = []
 
@@ -26,10 +27,10 @@ def hash_pw(p):
 
 
 def data_awal():
-    u = lambda e, n, p, hp="", **k: dict(email=e, nama=n, peran=p, aktif=True, pw=hash_pw(PW), wajib_ganti=False, hp=hp, **k)
+    u = lambda e, n, p, hp="", **k: dict(email=e, nama=n, peran=p, aktif=True, pin=akun.hash_pin(PW), wajib_ganti=False, hp=hp, **k)
     d = dict(types=[dict(nama="Kardus", satuan="kg", harga=2000, aktif=True)], hist=[], wd=[], sales=[], exp=[], seq=2, nomor_seq=2,
              pengaturan={"wa": "628111222333"},
-             users=[u(P1, "Pengurus Uji", "Pengurus"), u(A, "Nakeisha Aulia Zahra", "Nasabah", "628123450002", nomor="NSB-0001"),
+             users=[u(P1, "Pengurus Uji", "Pengurus", "628111000001"), u(A, "Nakeisha Aulia Zahra", "Nasabah", "628123450002", nomor="NSB-0001"),
                     u(B, "Jihan Ramadhani", "Nasabah", "628123450003", nomor="NSB-0002"), u(G, "Pengepul Uji", "Pengepul", "628777000111")])
     d["dep"] = [dict(id=1, tgl="2026-11-01", email=A, nama="Nakeisha Aulia Zahra", metode="Tabung", items=[dict(jenis="Kardus", satuan="kg", jml=10.0, harga=2000)],
                      status="Disetujui", sold=None, ver=1, log=[], oleh="Pengurus Uji")]
@@ -50,6 +51,15 @@ def tulis_db(d):
 def baca_db():
     con = sqlite3.connect(DB); r = con.execute("SELECT data FROM snapshot WHERE id=1").fetchone(); con.close()
     return json.loads(r[0])
+
+
+def bersih(d):  # catatan login/audit dan penanda 'terakhir masuk' ditulis oleh sesi nyata; bukan data bisnis
+    d = json.loads(json.dumps(d))
+    for k in ("login_log", "audit", "error_log", "versi_log"): d.pop(k, None)
+    for k in ("pembuka", "updates", "update_seq"):  # kunci baru yang diisi otomatis (kosong) oleh aplikasi
+        if not d.get(k): d.pop(k, None)
+    for u in d.get("users", []): u.pop("terakhir_masuk", None)
+    return json.dumps(d, sort_keys=True)
 
 
 def hp_db(email): return next(u["hp"] for u in baca_db()["users"] if u["email"] == email)
@@ -85,13 +95,17 @@ def ubah_wa(at, nilai):
     return at.run()
 
 
-def masuk_lewat_alur(peran, email, pw):
+LOGIN = {P1: ("Pengurus Uji", "08111000001"), A: ("Nakeisha Aulia Zahra", "08123450002"), B: ("Jihan Ramadhani", "08123450003"), G: ("Pengepul Uji", "08777000111")}
+
+
+def masuk_lewat_alur(peran, kunci, pin):
     at = sesi()
     tombol(at, "Masuk ke Aplikasi").click(); at.run()
     tombol(at, key=f"lp_pilih_{peran}").click(); at.run()
+    nama, wa = LOGIN[kunci]
     t = {x.label: x for x in at.text_input}
-    t["Email"].input(email); t["Kata sandi"].input(pw)
-    next(b for b in at.button if b.label.startswith(f"Masuk sebagai {peran}")).click()  # label Pengurus lama: "Masuk sebagai Pengurus Bank Sampah"
+    t["Nama Lengkap"].input(nama); t["Nomor WhatsApp"].input(wa); t["PIN"].input(pin)
+    next(b for b in at.button if b.label == "Masuk").click()
     return at.run()
 
 
@@ -176,7 +190,7 @@ cek("D6 tombol WhatsApp Nasabah ke Pengurus tetap memakai nomor Pengurus (mekani
 nb = menu(sesi(A), "Profil Saya")
 cek("D7 nomor kosong: profil menampilkan 'Belum diisi' dan petunjuk", "Belum diisi" in teks(nb) and "belum diisi atau tidak valid" in teks(nb))
 
-print("=== E. Kegagalan penyimpanan dan Mode Demo")
+print("=== E. Kegagalan penyimpanan")
 tulis_db(data_awal())
 at = menu(sesi(A), "Profil Saya")
 con = sqlite3.connect(DB); con.execute("DROP TABLE snapshot"); con.commit(); con.close()  # simulasi database tidak bisa ditulis
@@ -185,14 +199,7 @@ cek("E1 gagal simpan: pesan kesalahan jelas", any("gagal disimpan ke database" i
 cek("E2 gagal simpan: tampilan tidak berpura-pura berhasil (nomor lama)", "085711112222" not in teks(at) and "08123450002" in teks(at))
 cek("E3 gagal simpan: tidak ada pesan sukses", not at.success)
 
-tulis_db(data_awal()); prod = json.dumps(baca_db(), sort_keys=True)
-d = sesi(); tombol(d, "Masuk ke Aplikasi").click(); d.run(); tombol(d, "Masuk sebagai Demo").click(); d.run()
-next(x for x in d.get("button_group")).set_value("Nasabah"); d.run()  # tampilan Nasabah di Mode Demo
-d = menu(d, "Profil Saya")
-cek("E4 Mode Demo: profil Nasabah demo memiliki tombol Edit Nomor WhatsApp", tombol(d, "Edit Nomor WhatsApp") is not None and not d.exception, d.exception)
-d = ubah_wa(d, "0812-3333-4444")
-cek("E5 Mode Demo: nomor berubah di sesi demo dan ada catatan 'sesi demo'", any("berhasil" in s.value for s in d.success) and "sesi demo" in teks(d))
-cek("E6 ISOLASI: database produksi tidak berubah oleh perubahan nomor di demo", json.dumps(baca_db(), sort_keys=True) == prod)
+cek("E4 Mode Demo sudah dihapus: halaman awal tanpa tombol Demo", not any("Demo" in b.label for b in sesi().button))
 
 print("=== F. Landing page dan alur masuk")
 tulis_db(data_awal())
@@ -203,7 +210,7 @@ t = teks(at)
 cek("F1 alamat dibuka: halaman Intro muncul lebih dulu (tanpa error)", "Selamat Datang di EcoLedger Darling" in t and not at.exception, at.exception)
 cek("F2 tombol Masuk (header) dan Masuk ke Aplikasi ada", tombol(at, "Masuk") is not None and tombol(at, "Masuk ke Aplikasi") is not None)
 cek("F3 Intro bisa dibuka tanpa login: tanpa sidebar/menu dashboard", not at.sidebar.radio)
-for bagian in ("Tentang EcoLedger Darling", "Manfaat Aplikasi", "Pengguna EcoLedger Darling", "Pencatatan Setoran Lebih Mudah", "Pengelolaan Saldo", "Pengelolaan Transaksi",
+for bagian in ("Tentang EcoLedger Darling", "Lebih mudah untuk semua pihak", "Pengguna EcoLedger Darling", "Pencatatan Setoran Lebih Mudah", "Pengelolaan Saldo", "Pengelolaan Transaksi",
                "Informasi Lebih Terstruktur", "Pengurus bertugas", "Nasabah dapat melihat", "Pengepul dapat melihat", "sistem informasi Bank Sampah Darling Berseri"):
     cek(f"F4 Intro memuat: {bagian}", bagian in t)
 cek("F5 Intro memuat logo yang sudah ada (gambar base64)", "data:image/png;base64," in t)
@@ -221,27 +228,27 @@ cek("F11 tombol Masuk (header) juga membuka pilihan jenis akun", tombol(at, "Mas
 for p in ("Pengurus", "Nasabah", "Pengepul"):
     a_ = sesi(); tombol(a_, "Masuk ke Aplikasi").click(); a_.run(); tombol(a_, key=f"lp_pilih_{p}").click(); a_.run()
     cek(f"F12 pilihan {p} mengarah ke login {p} (tombol Masuk sebagai {p} + isian email/sandi)",
-        any(b.label.startswith(f"Masuk sebagai {p}") for b in a_.button) and any(x.label == "Email" for x in a_.text_input) and a_.session_state["login_role"] == p)
+        any(b.label == "Masuk" for b in a_.button) and [x.label for x in a_.text_input] == ["Nama Lengkap", "Nomor WhatsApp", "PIN"] and a_.session_state["login_role"] == p)
 a_ = sesi(); tombol(a_, "Masuk ke Aplikasi").click(); a_.run(); tombol(a_, key="lp_pilih_Nasabah").click(); a_.run()
 tombol(a_, "Pilih jenis akun lain").click(); a_.run()
 cek("F13 tombol 'Pilih jenis akun lain' kembali ke pilihan akun", tombol(a_, "Masuk sebagai Pengepul") is not None)
 
-print("=== G. Login lama dan hak akses")
+print("=== G. Login dan hak akses")
 for peran, email, harus in [("Pengurus", P1, "Input Setoran"), ("Nasabah", A, "Persetujuan Setoran"), ("Pengepul", G, "Perkiraan Stok")]:
     a_ = masuk_lewat_alur(peran, email, PW)
     opsi = [o for o in a_.sidebar.radio[0].options] if a_.sidebar.radio else []
-    cek(f"G1 login {peran} dengan akun lama berhasil, masuk dashboard {peran}", any(harus in o for o in opsi) and not a_.exception, opsi)
+    cek(f"G1 login {peran} dengan Nama+WhatsApp+PIN berhasil, masuk dashboard {peran}", any(harus in o for o in opsi) and not a_.exception, opsi)
     if peran == "Nasabah":
         cek("G2 dashboard Nasabah tidak memuat menu Pengurus/Pengepul", not any(x in " ".join(opsi) for x in ("Input Setoran", "Data Pengguna", "Perkiraan Stok")))
     if peran == "Pengepul":
         cek("G3 dashboard Pengepul tidak memuat menu Pengurus/Nasabah", not any(x in " ".join(opsi) for x in ("Input Setoran", "Saldo Saya", "Data Pengguna")))
 a_ = masuk_lewat_alur("Pengurus", A, PW)
-cek("G4 salah memilih jenis akun: ditolak dengan pesan jelas", any("Jenis akun tidak sesuai" in e.value for e in a_.error) and not a_.sidebar.radio, [e.value for e in a_.error])
+cek("G4 salah memilih jenis akun: ditolak dengan pesan jelas", any("tidak sesuai" in e.value for e in a_.error) and not a_.sidebar.radio, [e.value for e in a_.error])
 cek("G5 pesan salah jenis akun tidak membocorkan data akun", not any(x in " ".join(e.value for e in a_.error) for x in ("Nakeisha", "Nasabah.", "NSB")))
-a_ = masuk_lewat_alur("Nasabah", A, "sandi-salah")
-cek("G6 sandi salah ditolak", any("salah" in e.value for e in a_.error) and not a_.sidebar.radio)
+a_ = masuk_lewat_alur("Nasabah", A, "999111")
+cek("G6 PIN salah ditolak", any("tidak sesuai" in e.value for e in a_.error) and not a_.sidebar.radio)
 snap = json.dumps(baca_db()["users"], sort_keys=True)
-cek("G7 akun pengguna (email, sandi, peran) tidak berubah oleh login/landing", all(u["pw"].startswith("scrypt$") for u in baca_db()["users"]) and len(baca_db()["users"]) == 4)
+cek("G7 akun pengguna (nama, PIN, peran) tidak berubah oleh login/landing", all(u["pin"].startswith("scrypt$") for u in baca_db()["users"]) and len(baca_db()["users"]) == 4)
 a_ = masuk_lewat_alur("Nasabah", A, PW)
 next(b for b in a_.sidebar.button if b.label == "Keluar").click(); a_.run()
 cek("G8 setelah Keluar kembali ke halaman Intro", tombol(a_, "Masuk ke Aplikasi") is not None and not a_.sidebar.radio)

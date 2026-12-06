@@ -145,7 +145,8 @@ j2 = judul_notif(N2)
 cek("5.3 edit setoran: Nasabah menerima 'Setoran diubah, periksa ulang' + saldo berkurang", "Setoran diubah, periksa ulang" in j2 and j2.count("Saldo diperbarui") == 2, j2)
 k = pilih(sesi(P1), "Kelola Setoran")
 idn2 = [d["id"] for d in baca_db()["dep"] if d["email"] == N2][0]
-next(b for b in k.button if b.key == f"b{idn2}").click(); k.run(); sesi(P1)
+next(b for b in k.button if b.label == "Batalkan").click(); k.run()
+next(b for b in k.button if b.label == "Ya, batalkan setoran").click(); k.run(); sesi(P1)
 cek("5.4 batalkan setoran: Nasabah menerima 'Setoran dibatalkan'", "Setoran dibatalkan" in judul_notif(N2), judul_notif(N2))
 
 # =========================================================
@@ -181,7 +182,8 @@ ti = next(t for t in p.text_input if t.label.startswith("Jadwal pengambilan")); 
 tombol(p, "Simpan jadwal").click(); p.run(); sesi(P1)
 cek("6.6 jadwal disimpan -> 'Silakan ambil saldo Anda' memuat jadwal", any("Sabtu 10.00" in n["isi"] for n in semua_notif() if n["to"] == N1 and n["judul"] == "Silakan ambil saldo Anda"))
 p = pilih(sesi(P1), "Penarikan Saldo")
-tombol(p, "Konfirmasi Pembayaran Selesai").click(); p.run(); sesi(P1)
+tombol(p, "Konfirmasi Pembayaran Selesai").click(); p.run()
+tombol(p, "Ya, uang sudah diserahkan").click(); p.run(); sesi(P1)
 j = judul_notif(N1)
 cek("6.7 selesai -> 'Penarikan selesai' + saldo berkurang Rp15.000", "Penarikan selesai" in j and any("berkurang Rp15.000" in n["isi"] for n in semua_notif() if n["to"] == N1), j)
 # penolakan
@@ -195,7 +197,8 @@ cek("6.8 ditolak -> Nasabah menerima notifikasi memuat alasan", any("Dana sedang
 p = pilih(sesi(P1), "Penarikan Saldo")
 list(p.selectbox)[0].select(N1); p.run()
 list(p.number_input)[0].set_value(1000); p.run()
-tombol(p, "Proses penarikan").click(); p.run(); sesi(P1)
+tombol(p, "Proses penarikan").click(); p.run()
+tombol(p, "Ya, proses penarikan").click(); p.run(); sesi(P1)
 cek("6.9 penarikan langsung -> Nasabah menerima 'Penarikan dicatat'", "Penarikan dicatat" in judul_notif(N1), judul_notif(N1))
 
 # =========================================================
@@ -217,7 +220,8 @@ tombol(g1, "Buka halaman").click(); g1.run()
 cek("7.5 Pengepul: klik notifikasi -> Riwayat Penjualan", g1.sidebar.radio[0].value == "Riwayat Penjualan", g1.sidebar.radio[0].value)
 # batalkan penjualan
 p = pilih(sesi(P1), "Penjualan Pengepul")
-next(b for b in p.button if b.label.startswith("Batalkan penjualan")).click(); p.run(); sesi(P1)
+next(b for b in p.button if b.label.startswith("Batalkan penjualan")).click(); p.run()
+tombol(p, "Ya, batalkan penjualan").click(); p.run(); sesi(P1)
 cek("7.6 penjualan dibatalkan -> Pengepul menerima 'Penjualan dibatalkan'", "Penjualan dibatalkan" in judul_notif(G1), judul_notif(G1))
 # privasi Pengepul
 teks_g = " ".join(n["judul"] + " " + n["isi"] for n in semua_notif() if n["to"] in (G1, G2)).lower()
@@ -279,34 +283,12 @@ sub = AppTest.from_file(APP, default_timeout=120); sub.session_state["uid"] = P1
 cek(f"10.2 3000 setoran: satu proses skrip penuh {dt:.2f} dtk (<3 dtk)", dt < 3, dt)
 
 # =========================================================
-# 11. Mode Demo
+# 11. Panduan Halaman Ini (Mode Demo sudah dihapus di 2.1)
 # =========================================================
-tulis_db(n_dep=1); sesi(P1); SNAP = json.dumps(baca_db(), sort_keys=True)
-d = pintu(AppTest.from_file(APP, default_timeout=120).run())
-tombol(d, "Masuk sebagai Demo").click(); d.run()
-cek("11.1 demo Pengurus: badge awal 1 (dari 2 notifikasi contoh, 1 belum dibaca)", badge(d) == 1, badge(d))
-d = pilih(d, "Notifikasi")
-cek("11.2 demo: kartu notifikasi contoh tampil", any("Pengajuan penarikan saldo" in str(m.value) for m in d.markdown))
-d = pilih(d, "Input Setoran")
-list(d.selectbox)[0].select("siti@contoh.demo"); d.run(); list(d.selectbox)[1].select("Besi"); d.run(); list(d.number_input)[0].set_value(5.0); d.run()
-next(r for r in d.radio if r.label == "Persetujuan nasabah").set_value("Nasabah setuju lewat akunnya"); d.run()
-tombol(d, "Simpan & Kirim ke Nasabah").click(); d.run()
-sg = d.get("button_group")[0]; sg.set_value("Nasabah"); d.run()
-cek("11.3 demo: tampilan Nasabah punya badge 1 (contoh) -> sesudah aktivitas baru Siti? (Nasabah Demo tetap 1)", badge(d) == 1, badge(d))
-sg = d.get("button_group")[0]; sg.set_value("Pengurus"); d.run()
-d = pilih(d, "Input Setoran")
-list(d.selectbox)[0].select("nasabah@akun.demo"); d.run(); list(d.selectbox)[1].select("Besi"); d.run(); list(d.number_input)[0].set_value(2.0); d.run()
-next(r for r in d.radio if r.label == "Persetujuan nasabah").set_value("Nasabah setuju lewat akunnya"); d.run()
-tombol(d, "Simpan & Kirim ke Nasabah").click(); d.run()
-sg = d.get("button_group")[0]; sg.set_value("Nasabah"); d.run()
-cek("11.4 demo: setoran baru dari Pengurus menaikkan badge Nasabah menjadi 2", badge(d) == 2, badge(d))
-d = pilih(d, "Notifikasi"); tombol(d, "Tandai Semua Dibaca").click(); d.run()
-cek("11.5 demo: Tandai Semua Dibaca -> badge 0", badge(d) == 0)
-cek("11.6 ISOLASI: database produksi tidak berubah oleh notifikasi demo", json.dumps(baca_db(), sort_keys=True) == SNAP)
-# Panduan
-d2 = pintu(AppTest.from_file(APP, default_timeout=120).run()); tombol(d2, "Masuk sebagai Demo").click(); d2.run()
+tulis_db(n_dep=1); d2 = sesi(P1)
 d2 = pilih(d2, "Notifikasi"); next(b for b in d2.button if b.key == "pnd_hal").click(); d2.run()
-cek("11.7 Panduan Halaman Ini di halaman Notifikasi tanpa error", not d2.exception, d2.exception)
+cek("11.1 Panduan Halaman Ini di halaman Notifikasi tanpa error", not d2.exception, d2.exception)
+cek("11.2 halaman awal tidak lagi menawarkan Masuk sebagai Demo", not any("Demo" in b.label for b in pintu(AppTest.from_file(APP, default_timeout=120).run()).button))
 
 g = [n for n, o in HASIL if not o]
 print(f"\nTOTAL {len(HASIL)} uji, lulus {len(HASIL)-len(g)}, gagal {len(g)}")
