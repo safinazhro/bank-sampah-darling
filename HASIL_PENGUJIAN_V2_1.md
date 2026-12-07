@@ -10,7 +10,8 @@ Dijalankan pada Streamlit 1.68 dengan SQLite sementara (AppTest = aplikasi sungg
 | uji_notifikasi | 65 / 65 |
 | uji_whatsapp_landing | 81 / 81 |
 | uji_pengembangan | 54 / 54 |
-| **Jumlah** | **490 / 490** |
+| uji_sama_rata (mode hak akses sama rata) | 14 / 14 |
+| **Jumlah** | **504 / 504** |
 
 Baseline sebelum perubahan: 348 uji lama lulus. Jumlah uji lama turun karena bagian Mode Demo dihapus bersama fiturnya dan uji impor lama digantikan uji baru.
 

@@ -1260,7 +1260,7 @@ def ket_login(u):
 
 def baris_pengguna(u):
     return {"Nomor ID": u.get("nomor") or "-", "Nama": u["nama"], "Nomor WhatsApp": tampil_wa(u.get("hp", "")) or "-", "Peran": u["peran"],
-            "Level": izin.level_pengurus(u) or "-", "Status": "Aktif" if u["aktif"] else "Nonaktif", "Masuk": ket_login(u),
+            **({} if izin.SAMA_RATA else {"Level": izin.level_pengurus(u) or "-"}), "Status": "Aktif" if u["aktif"] else "Nonaktif", "Masuk": ket_login(u),
             "Email (opsional)": akun.surel_tampil(u) or "-", "Terakhir masuk": wkt(u.get("terakhir_masuk", "")) or "-"}
 
 
@@ -1301,7 +1301,7 @@ def pg_pengguna():
         opsi_peran = ["Nasabah", "Pengepul"] + (["Pengurus"] if utama else [])
         p = st.radio("Peran", opsi_peran, horizontal=True, key="ak_peran")
         lv = None
-        if p == "Pengurus":
+        if p == "Pengurus" and not izin.SAMA_RATA:
             lv = st.selectbox("Level hak akses Pengurus", izin.LEVEL, format_func=lambda x: f"{x}: {izin.KETERANGAN[x]}", key="ak_level")
         sr_in = st.text_input("Email (opsional, tidak dipakai untuk masuk)", max_chars=120, key="ak_surel")
         saldo_in = 0
@@ -1329,7 +1329,7 @@ def pg_pengguna():
                 pin = pin_ok or akun.pin_acak()
                 em = akun.kunci_baru(p, {u["email"] for u in D["users"]})
                 baru = dict(email=em, nama=nama_r, peran=p, aktif=True, pin=akun.hash_pin(pin), wajib_ganti=wajib, hp=hp, **({"surel": surel} if surel else {}),
-                            **({"nomor": nomor_baru(D)} if p == "Nasabah" else {}), **({"level": lv} if p == "Pengurus" else {}))
+                            **({"nomor": nomor_baru(D)} if p == "Nasabah" else {}), **({"level": lv or izin.UTAMA} if p == "Pengurus" else {}))
                 D["users"].append(baru)
                 if saldo_in > 0:
                     catat_pembuka(em, int(saldo_in), "input manual")
@@ -1345,7 +1345,7 @@ def pg_pengguna():
     ur = cari_any(em)
     if ur["peran"] == "Pengurus" and not utama:
         return
-    if ur["peran"] == "Pengurus":
+    if ur["peran"] == "Pengurus" and not izin.SAMA_RATA:
         st.caption(f"Level saat ini: {izin.level_pengurus(ur)}. {izin.KETERANGAN[izin.level_pengurus(ur)]}")
     st.caption("Status masuk: " + ket_login(ur))
     with st.expander("Atur ulang PIN"):
@@ -1412,8 +1412,8 @@ def pg_pengguna():
     if utama:
         opsi = ["Nasabah", "Pengepul", "Pengurus"]
         pr = st.radio("Peran akun yang dipilih", opsi, index=opsi.index(ur["peran"]), horizontal=True, key=f"peran_{em}")
-        lvb = izin.level_pengurus(ur) or izin.LEVEL_BAWAAN
-        if pr == "Pengurus":
+        lvb = izin.UTAMA if izin.SAMA_RATA else (izin.level_pengurus(ur) or izin.LEVEL_BAWAAN)
+        if pr == "Pengurus" and not izin.SAMA_RATA:
             lvb = st.selectbox("Level hak akses", izin.LEVEL, index=izin.LEVEL.index(lvb), key=f"level_{em}", format_func=lambda x: f"{x}: {izin.KETERANGAN[x]}")
         berubah = pr != ur["peran"] or (pr == "Pengurus" and lvb != izin.level_pengurus(ur))
         if berubah and st.button("Simpan perubahan peran"):
@@ -1781,7 +1781,7 @@ def pg_atur():
     flash()
     sistem = izin.boleh_sistem(CU)
     st.markdown("**EcoLedger Darling** adalah platform digital untuk membantu operasional **Bank Sampah Darling Berseri**.")
-    st.caption(f"Versi aplikasi {versi.VERSI} · Level akun Anda: {izin.level_pengurus(CU)}")
+    st.caption(f"Versi aplikasi {versi.VERSI} · {'' if izin.SAMA_RATA else 'Level akun Anda: ' + izin.level_pengurus(CU)}")
     if sistem:
         bagian_cadangan()
         st.markdown('<div class="sec"><b>Nomor WhatsApp pengurus</b></div>', unsafe_allow_html=True)
@@ -3095,7 +3095,7 @@ def logo_b64(): return base64.b64encode(open(LOGO, "rb").read()).decode()
 def brand():
     img = f'<img src="data:image/png;base64,{logo_b64()}" alt="Logo EcoLedger Darling">' if os.path.exists(LOGO) else ""
     # identitas aplikasi dan identitas pengguna dalam satu blok, supaya jarak dan garis pemisahnya tidak bergantung pada margin antar-elemen Streamlit
-    sub = CU["peran"] + (f" · {izin.level_pengurus(CU).replace('Pengurus ', '')}" if CU["peran"] == "Pengurus" else "")
+    sub = CU["peran"] + (f" · {izin.level_pengurus(CU).replace('Pengurus ', '')}" if CU["peran"] == "Pengurus" and not izin.SAMA_RATA else "")
     st.markdown(f'<div class="bx">{img}<div><b>EcoLedger Darling</b><span>Sistem Informasi Bank Sampah</span></div></div>'
                 f'<div class="me"><b>{html.escape(CU["nama"])}</b><span>{html.escape(sub or "Belum terdaftar")} · Bank Sampah Darling Berseri</span></div>', unsafe_allow_html=True)
 

@@ -155,8 +155,9 @@ ECOLEDGER_DEBUG=1 python tests/uji_fitur.py
 ECOLEDGER_DEBUG=1 python tests/uji_nomor_nasabah.py
 ECOLEDGER_DEBUG=1 python tests/uji_notifikasi.py
 ECOLEDGER_DEBUG=1 python tests/uji_whatsapp_landing.py
-ECOLEDGER_DEBUG=1 python tests/uji_pengembangan.py   # fitur versi 2.0
-ECOLEDGER_DEBUG=1 python tests/uji_login_v21.py      # login, pendaftaran, pembersihan, Pemantau (2.1)
+ECOLEDGER_DEBUG=1 HAK_AKSES_PENGURUS=bertingkat python tests/uji_pengembangan.py   # fitur versi 2.0
+ECOLEDGER_DEBUG=1 python tests/uji_sama_rata.py       # hak akses sama rata (bawaan)
+ECOLEDGER_DEBUG=1 HAK_AKSES_PENGURUS=bertingkat python tests/uji_login_v21.py      # login, pendaftaran, pembersihan, Pemantau (2.1)
 ```
 `ECOLEDGER_DEBUG=1` membuat error halaman ditampilkan ke uji, bukan hanya dicatat. Jangan dipakai di server produksi.
 
@@ -238,6 +239,9 @@ Dokumen lengkap: `DOKUMENTASI_LOGIN_V2_1.md` (cara kerja login dan pengelolaan a
 5. Jika sesuai, jalankan sungguhan: tambahkan `--jalankan`. Cadangan JSON ditulis ke folder `cadangan/` dan ke tabel `cadangan` sebelum menghapus.
 6. Buka aplikasi, login sebagai Pengurus, lalu daftarkan Nasabah/Pengepul asli (atau Import Data Nasabah dengan saldo awal).
 Akun Nasabah/Pengepul lama yang tidak dihapus tidak punya PIN: Pengurus perlu mengatur PIN-nya di Data Pengguna sebelum mereka bisa masuk.
+
+## Hak akses Pengurus
+Bawaan sama rata: semua akun Pengurus berhak penuh. Untuk level bertingkat, isi Secrets `HAK_AKSES_PENGURUS = "bertingkat"`.
 
 ## Akun Pemantau (setup)
 1. Di komputer Anda: `python tools/buat_hash_pemantau.py` lalu salin barisnya ke Secrets.

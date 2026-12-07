@@ -5,6 +5,7 @@ import os, sys, json, sqlite3, tempfile, re, hashlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT); sys.path.insert(0, ROOT)
 os.environ["ECOLEDGER_DEBUG"] = "1"
+os.environ["HAK_AKSES_PENGURUS"] = "bertingkat"  # uji ini memeriksa level Pengurus; bawaan produksi adalah sama rata
 DB = os.path.join(tempfile.mkdtemp(), "p.db"); os.environ["BANKSAMPAH_DB"] = DB
 os.environ["PEMANTAU_PASSWORD"] = "Sandi-Uji-Pemantau-1"
 os.environ["PEMANTAU_EMAIL"] = "safinaznah@gmail.com"

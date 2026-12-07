@@ -13,6 +13,9 @@
 **Banyak Nasabah sekaligus:** menu Import Data Nasabah (kolom `nama`, `nomor_whatsapp`, `saldo_awal`; `pin` dan `email` opsional).
 Dalam satu jenis akun, kombinasi **nama + nomor WhatsApp harus unik** (dua orang bernama sama boleh asal nomornya berbeda; satu keluarga boleh berbagi nomor asal namanya berbeda).
 
+## Hak akses Pengurus
+Bawaan: **sama rata**. Semua akun Pengurus melihat semua menu, bisa membuat/menonaktifkan Pengurus lain, melihat Riwayat Aktivitas, dan memakai pembersihan data (jadi batasi siapa yang tahu fungsi BERSIHKAN). Setiap tindakan tetap tercatat atas nama masing-masing. Untuk membedakan level, tambahkan `HAK_AKSES_PENGURUS = "bertingkat"` di Secrets (level lama di akun tetap berlaku).
+
 ## Aturan keamanan yang berlaku
 - PIN disimpan sebagai hash scrypt bergaram. Tidak pernah ditampilkan di daftar/profil, dicatat di riwayat, atau disimpan sebagai teks.
 - PIN harus 6 angka dan bukan pola mudah ditebak (111111, 123456, dst.).

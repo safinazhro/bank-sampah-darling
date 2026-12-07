@@ -10,6 +10,13 @@ Prinsip:
     bukan hanya disembunyikan di tampilan.
 """
 
+import os
+
+# Mode hak akses Pengurus. BAWAAN: sama rata (semua akun Pengurus berhak penuh, sesuai kesepakatan dengan pengurus bank sampah).
+# Untuk membedakan hak akses per level, isi Secrets/environment HAK_AKSES_PENGURUS = "bertingkat". Level yang sudah tersimpan
+# di akun tidak dihapus, jadi bisa kembali ke "bertingkat" kapan saja tanpa kehilangan pengaturan.
+SAMA_RATA = os.environ.get("HAK_AKSES_PENGURUS", "sama_rata").strip().lower() != "bertingkat"
+
 UTAMA = "Pengurus Utama"
 OPERASIONAL = "Pengurus Operasional"
 KEUANGAN = "Pengurus Keuangan"
@@ -45,6 +52,8 @@ def level_pengurus(u):
     """Level akun Pengurus. Nilai kosong atau tidak dikenal dianggap Pengurus Utama (akun lama)."""
     if not u or u.get("peran") != "Pengurus":
         return None
+    if SAMA_RATA:
+        return UTAMA  # mode sama rata: semua Pengurus setara
     lv = u.get("level")
     return lv if lv in LEVEL else LEVEL_BAWAAN
 

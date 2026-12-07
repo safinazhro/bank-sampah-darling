@@ -564,7 +564,7 @@ PENGURUS["Data Pengguna"] = G(
      ("Kelola akun", "Atur ulang PIN, aktifkan atau nonaktifkan akun, ubah data akun (nama, nomor WhatsApp, email), catat saldo awal bila belum ada, serta ubah peran dan level (Pengurus Utama). Tindakan penting meminta konfirmasi Ya atau Batal.")],
     ["Buka menu Data Pengguna.", "Isi data pada Buat akun baru lalu klik Buat akun.", "Catat PIN yang tampil dan sampaikan ke pemilik akun.",
      "Untuk mengubah akun lain, pilih akunnya di Kelola akun lalu pilih tindakan dan konfirmasi."],
-    ["Akun baru bisa langsung masuk dengan Nama + Nomor WhatsApp + PIN. Akun nonaktif tidak bisa masuk. Setiap Pengurus tercatat dengan namanya sendiri di Riwayat Aktivitas."],
+    ["Semua akun Pengurus berhak penuh (sama rata), jadi tidak ada pilihan level. Akun baru bisa langsung masuk dengan Nama + Nomor WhatsApp + PIN. Akun nonaktif tidak bisa masuk. Setiap Pengurus tercatat dengan namanya sendiri di Riwayat Aktivitas."],
     ["Akun muncul di tabel dan tercatat di Riwayat Aktivitas."],
     [("Tidak dapat menonaktifkan akun", "Pengurus Utama terakhir yang aktif tidak dapat dinonaktifkan atau diturunkan levelnya."),
      ("Nama dan nomor WhatsApp sudah terdaftar", "Dalam satu jenis akun, kombinasi nama + nomor WhatsApp harus unik agar tidak tertukar saat masuk. Pastikan orangnya belum terdaftar, atau bedakan nama."),

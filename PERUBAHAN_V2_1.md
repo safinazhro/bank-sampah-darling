@@ -19,6 +19,9 @@ Dasar: ZIP EcoLedger-Darling-v2_0. Tidak ada fitur lama yang dihapus selain meka
 - Panduan Penggunaan, README, contoh Secrets, versi 2.1.0.
 - Tes lama disesuaikan ke login baru (bagian Demo dan login email diganti).
 
+## Hak akses Pengurus: sama rata (bawaan)
+Sesuai kesepakatan dengan pengurus bank sampah, semua akun Pengurus berhak penuh, tanpa pilihan level di layar. Level yang sudah tersimpan di akun tidak dihapus. Untuk kembali membedakan Utama/Operasional/Keuangan, isi Secrets `HAK_AKSES_PENGURUS = "bertingkat"`.
+
 ## Dihapus
 - Masuk sebagai Demo, ganti peran demo, atur ulang data demo, profil/pengaturan versi demo, `demo_data.py`, penanda demo, tab Mode Demo di panduan, tombol Muat/Hapus data contoh.
 - Login email + kata sandi untuk akun operasional (data `pw` lama tidak dihapus dari database, hanya tidak dipakai).
