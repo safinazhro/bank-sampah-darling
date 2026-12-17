@@ -3,7 +3,7 @@ Jalankan: python tests/uji_login_v21.py   (memakai SQLite sementara; tidak menye
 Setiap uji memakai aplikasi sungguhan lewat streamlit.testing (AppTest), bukan tiruan."""
 import os, sys, json, sqlite3, tempfile, re, hashlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(ROOT); sys.path.insert(0, ROOT)
+os.chdir(ROOT); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tools"))
 os.environ["ECOLEDGER_DEBUG"] = "1"
 os.environ["HAK_AKSES_PENGURUS"] = "bertingkat"  # uji ini memeriksa level Pengurus; bawaan produksi adalah sama rata
 DB = os.path.join(tempfile.mkdtemp(), "p.db"); os.environ["BANKSAMPAH_DB"] = DB
@@ -12,7 +12,7 @@ os.environ["PEMANTAU_EMAIL"] = "safinaznah@gmail.com"
 os.environ.pop("setup_kode", None); os.environ.pop("SETUP_KODE", None)
 import streamlit as st
 from streamlit.testing.v1 import AppTest
-import akun, izin, impor
+from _modul import akun, izin, impor, panduan
 APP = os.path.join(ROOT, "app.py")
 HASIL = []
 
@@ -405,7 +405,7 @@ print("=== 8. Akun Pemantau (Safina Zahra, safinaznah@gmail.com)")
 tulis(data())
 a = baru(); a.session_state["awal"] = "login"; a.session_state["login_role"] = "Pemantau"; a.run()
 cek("8.1 halaman login Pemantau: email + kata sandi dari konfigurasi (tanpa kata sandi di kode)", [t.label for t in a.text_input] == ["Email", "Kata sandi"] and "Sandi-Uji-Pemantau-1" not in open(APP).read() and "PEMANTAU_PASSWORD_HASH" in open(APP).read())
-src = " ".join(open(os.path.join(ROOT, f)).read() for f in ("app.py", "akun.py", "izin.py", "impor.py", "tema.py", "panduan.py"))
+src = " ".join(open(os.path.join(ROOT, f)).read() for f in ("app.py",))  # sejak 2.2 semua modul ada di app.py
 cek("8.2 tidak ada kata sandi Pemantau tertanam di source code (hanya dibaca dari konfigurasi)", "Sandi-Uji" not in src and not re.search(r"PEMANTAU_PASSWORD(_HASH)?\s*=\s*[\"']", src))
 a.text_input[0].set_value("safinaznah@gmail.com"); a.text_input[1].set_value("salah"); tombol(a, "Masuk untuk pemantauan").click(); a.run()
 cek("8.3 sandi Pemantau salah ditolak", not a.session_state.filtered_state.get("pemantau") if hasattr(a.session_state, "filtered_state") else True)
@@ -515,7 +515,7 @@ print("=== 10. pencarian sisa Mode Demo di source dan tampilan")
 kode = open(APP).read()
 cek("10.1 tidak ada fungsi/tombol demo di app.py", not any(k in kode for k in ("masuk_demo", "MODE_DEMO", "DEMO_USERS", "login_page_demo", "pg_atur_demo", "profil_demo", "ganti_peran_demo", "seed_demo", "Masuk sebagai Demo")))
 cek("10.2 demo_data.py sudah dihapus", not os.path.exists(os.path.join(ROOT, "demo_data.py")))
-pn = open(os.path.join(ROOT, "panduan.py")).read()
+pn = " ".join(repr(v) for k, v in vars(panduan).items() if not k.startswith("_") and not callable(v))  # isi panduan saja (modul panduan di dalam app.py)
 cek("10.3 panduan tidak lagi menyebut Mode Demo / Masuk sebagai Demo", "Masuk sebagai Demo" not in pn and "Mode Demo" not in pn)
 a = sesi(K["utama"], "Panduan Penggunaan")
 cek("10.4 halaman Panduan Penggunaan membuka tanpa tab Mode Demo", not a.exception and not any("Demo" in t.label for t in a.tabs), [t.label for t in a.tabs])

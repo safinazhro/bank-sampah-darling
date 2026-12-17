@@ -60,7 +60,7 @@ def semua_notif(): return baca_db().get("notif", [])
 def input_setoran(at, nasabah, jenis, jumlah, metode="Tabung", langsung=True):
     at = pilih(at, "Input Setoran")
     list(at.selectbox)[0].select({v: k for k, v in NAMA.items()}.get(nasabah, nasabah)); at.run()  # pilihan Nasabah kini berdasarkan email internal
-    next(r for r in at.radio if r.label == "Metode").set_value(metode); at.run()
+    next(r for r in at.radio if r.label == "Metode transaksi").set_value(metode); at.run()
     list(at.selectbox)[1].select(jenis); at.run()
     list(at.number_input)[0].set_value(jumlah); at.run()
     if langsung:

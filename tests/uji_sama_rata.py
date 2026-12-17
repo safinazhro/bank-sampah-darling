@@ -1,12 +1,12 @@
 """Uji mode hak akses SAMA RATA (bawaan 2.1): semua akun Pengurus berhak penuh. Jalankan: python tests/uji_sama_rata.py"""
 import os, sys, json, sqlite3, tempfile, re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(ROOT); sys.path.insert(0, ROOT)
+os.chdir(ROOT); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tools"))
 os.environ["ECOLEDGER_DEBUG"] = "1"; os.environ.pop("HAK_AKSES_PENGURUS", None)
 DB = os.path.join(tempfile.mkdtemp(), "p.db"); os.environ["BANKSAMPAH_DB"] = DB
 import streamlit as st
 from streamlit.testing.v1 import AppTest
-import akun, izin
+from _modul import akun, izin
 APP = os.path.join(ROOT, "app.py"); HASIL = []
 def cek(n, ok, info=""):
     HASIL.append((n, bool(ok))); print(("LULUS " if ok else "GAGAL ") + n + (f"  [{info}]" if info and not ok else ""))

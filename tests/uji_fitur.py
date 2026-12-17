@@ -3,11 +3,11 @@ Jalankan dari folder proyek:  python tests/uji_fitur.py
 Memakai database SQLite sementara, tidak menyentuh data asli."""
 import os, sys, json, sqlite3, tempfile, hashlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(ROOT); sys.path.insert(0, ROOT)
+os.chdir(ROOT); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tools"))
 DB = os.path.join(tempfile.mkdtemp(), "uji.db")
 os.environ["BANKSAMPAH_DB"] = DB
 import streamlit as st
-import akun
+from _modul import akun
 from streamlit.testing.v1 import AppTest
 
 HASIL = []
@@ -135,7 +135,7 @@ for peran, uid in (("Pengurus", UID_P), ("Nasabah", UID_N), ("Pengepul", UID_G))
     cek(f"C1 semua menu {peran} terbuka tanpa error", not rusak, rusak)
 
 # ---------- D. PANDUAN ----------
-import panduan
+from _modul import panduan
 at = sesi(UID_P)
 at = pilih_menu(at, next(o for o in at.sidebar.radio[0].options if o.endswith("Panduan Penggunaan")))
 cek("D1 Pengurus: halaman Panduan Penggunaan terbuka dengan tab Mulai Cepat + tiga panduan", not at.exception and [t.label for t in at.tabs] == ["Mulai Cepat", "Panduan Pengurus", "Panduan Nasabah", "Panduan Pengepul"], [t.label for t in at.tabs])

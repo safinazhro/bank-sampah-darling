@@ -2,14 +2,14 @@
 Jalankan: ECOLEDGER_DEBUG=1 python tests/uji_pengembangan.py   (SQLite sementara, tidak menyentuh data asli)."""
 import os, sys, json, sqlite3, tempfile, io
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(ROOT); sys.path.insert(0, ROOT)
+os.chdir(ROOT); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tools"))
 os.environ["ECOLEDGER_DEBUG"] = "1"
 os.environ["HAK_AKSES_PENGURUS"] = "bertingkat"  # uji ini memeriksa level Pengurus; bawaan produksi adalah sama rata
 DB = os.path.join(tempfile.mkdtemp(), "p.db"); os.environ["BANKSAMPAH_DB"] = DB
 os.environ["PEMANTAU_PASSWORD"] = "Sandi-Uji-Pemantau-1"
 import streamlit as st
 from streamlit.testing.v1 import AppTest
-import impor, izin
+from _modul import impor, izin
 APP = os.path.join(ROOT, "app.py")
 JENIS0 = [("Kardus", "kg", 2000), ("Besi", "kg", 4000)]
 U, O, K, N1, N2, G = "utama@uji.id", "ops@uji.id", "keu@uji.id", "n1@uji.id", "n2@uji.id", "g@uji.id"
@@ -115,14 +115,17 @@ at = sesi(N2, page="Saldo Saya")
 cek("3.2 Nasabah melihat saldo awal di Saldo Saya", "150.000" in teks(at) and "Saldo awal" in " ".join(str(x.value) for x in at.dataframe) + teks(at), teks(at)[:300])
 at = sesi(U)
 t = teks(at)
-cek("3.3 Net Kas Beranda TIDAK memuat saldo awal (pembelian hanya Rp10.000)", "Rp160.000" not in t and not at.exception)
+# v2.2: kartu baru "Saldo Tabungan Nasabah" memang menampilkan total saldo (Rp160.000 = saldo awal + setoran); yang diuji: kartu Net Kas dan Pembelian TIDAK memuat saldo awal
+kn = " ".join(str(m.value) for m in at.markdown if "Net Kas Bulan Ini" in str(m.value)); kp = " ".join(str(m.value) for m in at.markdown if "Pembelian dari Nasabah" in str(m.value))
+cek("3.3 Net Kas Beranda TIDAK memuat saldo awal (pembelian hanya Rp10.000)", "Rp160.000" not in kn and "Rp160.000" not in kp and "Rp10.000" in kp and not at.exception, (kn[:200], kp[:200]))
 cek("3.4 tidak ada setoran palsu: jumlah dep tetap 1", len(baca()["dep"]) == 1)
 
 print("=== 4. Dashboard: kartu klik dan detail")
 tulis(data())
 at = sesi(U)
 tombolk = [b.label for b in at.button if b.label.startswith("Lihat rincian")]
-cek("4.1 Utama melihat 7 kartu klik", len(tombolk) == 7, tombolk)
+ASLI7 = {"Lihat rincian: " + x for x in ("Net Kas Bulan Ini", "Pembelian dari Nasabah", "Penjualan ke Pengepul", "Pengeluaran Operasional", "Setoran bulan ini", "Menunggu persetujuan", "Nasabah terdaftar")}
+cek("4.1 Utama melihat ke-7 kartu klik lama (kini ditambah kartu metode dan dana sedekah)", ASLI7 <= set(tombolk) and len(tombolk) == 13, tombolk)
 for lab in tombolk:
     at = sesi(U); tombol(at, lab).click(); at.run()
     cek(f"4.2 detail '{lab}' terbuka tanpa error + tombol kembali", not at.exception and any("Kembali" in b.label for b in at.button), at.exception)

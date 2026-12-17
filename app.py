@@ -8,6 +8,7 @@ import hashlib
 import secrets
 import sqlite3
 import threading
+import types
 import urllib.parse
 import base64
 from functools import lru_cache
@@ -20,15 +21,1873 @@ import streamlit as st
 LOGO = "assets/ecoledger_darling_logo_384.png"  # logo EcoLedger Darling (salinan 384 px dari berkas asli)
 FAVICON = "assets/favicon.png"
 st.set_page_config(page_title="EcoLedger Darling", page_icon=FAVICON if os.path.exists(FAVICON) else "♻️", layout="wide", initial_sidebar_state="auto")
-import tema  # seluruh gaya tampilan ada di tema.py
-import izin
+
+
+# ==========================================================================
+# MODUL: akun  (dahulu berkas akun.py, kini digabung ke app.py; dipakai sebagai `akun.nama_fungsi`)
+# ==========================================================================
+def _modul_akun():
+    """Identitas akun EcoLedger Darling 2.1: Nama lengkap + Nomor WhatsApp + PIN.
+
+Murni fungsi kecil (tanpa Streamlit dan tanpa akses database) supaya mudah diuji dan bisa dipakai
+juga oleh skrip di folder tools/.
+
+Prinsip:
+  - Pencocokan nama tidak membedakan huruf besar/kecil dan tidak terpengaruh spasi berlebih, tetapi tetap
+    pencocokan PERSIS setelah dinormalisasi. Nama yang hanya mirip tidak pernah dianggap sama.
+  - Nama, nomor WhatsApp, dan PIN harus berasal dari SATU akun yang sama.
+  - PIN tidak pernah disimpan sebagai teks: hanya hash scrypt bergaram.
+  - Kolom `email` di data akun adalah KUNCI INTERNAL (dipakai semua transaksi sebagai penghubung).
+    Akun baru yang dibuat tanpa email memakai kunci internal buatan sistem berakhiran DOMAIN_INTERNAL.
+    Email asli, jika ada, disimpan opsional di kolom `surel` dan tidak pernah dipakai untuk login.
+"""
+    import hashlib
+    import hmac
+    import re
+    import secrets
+    import unicodedata
+
+    DOMAIN_INTERNAL = "akun.ecoledger.lokal"
+    PANJANG_PIN = 6
+    _RE_WA_TEKS = re.compile(r"^\+?[\d\s().-]+$")
+    _RE_WA_SAH = re.compile(r"^628\d{8,11}$")
+    _RE_SUREL = re.compile(r"^[A-Za-z0-9._%+\-']+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}$")
+    _PIN_LEMAH = {"123123", "121212", "112233", "123321", "696969", "159753", "147258", "135790", "102030", "010203", "445566", "778899", "123456", "654321"}
+
+
+    # ---------- nama ----------
+    def norm_nama(s):
+        """Bentuk pembanding nama: Unicode NFKC, karakter kontrol dan tak kasatmata dibuang, spasi dirapikan, huruf kecil.
+    'Safina  Zahra ' dan 'SAFINA ZAHRA' menghasilkan nilai yang sama; 'Safina Zahraa' atau 'Safina Zara' tidak."""
+        t = unicodedata.normalize("NFKC", str(s or ""))
+        t = "".join(" " if c.isspace() else c for c in t if unicodedata.category(c) not in ("Cc", "Cf") or c.isspace())
+        return " ".join(t.split()).casefold()
+
+
+    def rapikan_nama(s):
+        """Nama untuk disimpan/ditampilkan: huruf aslinya dipertahankan, hanya spasi berlebih dan karakter kontrol dibuang."""
+        t = unicodedata.normalize("NFKC", str(s or ""))
+        t = "".join(" " if c.isspace() else c for c in t if unicodedata.category(c) not in ("Cc", "Cf") or c.isspace())
+        return " ".join(t.split())
+
+
+    # ---------- nomor WhatsApp ----------
+    def norm_wa(x):
+        d = "".join(c for c in (x or "") if c.isdigit())
+        d = "62" + d[1:] if d.startswith("0") else "62" + d if d.startswith("8") else d
+        return d if d.startswith("62") and 10 <= len(d) <= 15 else ""
+
+
+    def validasi_wa(teks):
+        """-> (nomor 62..., pesan kesalahan). Pesan kosong berarti sah."""
+        t = (teks or "").strip()
+        if not t:
+            return "", "Nomor WhatsApp belum diisi."
+        if not _RE_WA_TEKS.match(t):
+            return "", "Nomor WhatsApp hanya boleh berisi angka. Spasi, tanda hubung, dan awalan + boleh dipakai."
+        n = norm_wa(t)
+        if not _RE_WA_SAH.match(n):
+            return "", "Format nomor WhatsApp tidak sesuai. Gunakan nomor seluler Indonesia, misalnya 0812xxxxxxxx atau +62 812xxxxxxxx."
+        return n, ""
+
+
+    def tampil_wa(hp):
+        n = norm_wa(hp)
+        return "0" + n[2:] if n else ""
+
+
+    def topeng_wa(hp):
+        """Nomor disamarkan untuk riwayat login: hanya 3 angka terakhir yang tampak."""
+        n = norm_wa(hp)
+        return "•••• " + n[-3:] if n else "(nomor tidak sah)"
+
+
+    # ---------- email opsional ----------
+    def validasi_surel(teks):
+        """-> (email huruf kecil, pesan). Kosong dianggap sah (email opsional)."""
+        t = (teks or "").strip().lower()
+        if not t:
+            return "", ""
+        if len(t) > 120 or not _RE_SUREL.match(t):
+            return "", "Format email tidak valid. Email boleh dikosongkan."
+        return t, ""
+
+
+    # ---------- PIN ----------
+    def validasi_pin(p):
+        """-> (sah, pesan). PIN: tepat 6 angka, bukan pola mudah ditebak."""
+        p = p or ""
+        if not (len(p) == PANJANG_PIN and p.isascii() and p.isdigit()):
+            return False, f"PIN harus {PANJANG_PIN} angka."
+        if len(set(p)) == 1:
+            return False, "PIN terlalu mudah ditebak (angka yang sama semua). Pilih PIN lain."
+        deret = [int(c) for c in p]
+        selisih = {b - a for a, b in zip(deret, deret[1:])}
+        if selisih in ({1}, {-1}):
+            return False, "PIN terlalu mudah ditebak (angka berurutan). Pilih PIN lain."
+        if p in _PIN_LEMAH:
+            return False, "PIN terlalu mudah ditebak. Pilih PIN lain."
+        return True, ""
+
+
+    def pin_acak():
+        """PIN 6 angka acak yang lolos validasi_pin."""
+        while True:
+            p = "".join(secrets.choice("0123456789") for _ in range(PANJANG_PIN))
+            if validasi_pin(p)[0]:
+                return p
+
+
+    def hash_pin(p):
+        salt = secrets.token_bytes(16)
+        return "scrypt$" + salt.hex() + "$" + hashlib.scrypt(p.encode(), salt=salt, n=2 ** 14, r=8, p=1).hex()
+
+
+    def cek_pin(p, simpan):
+        try:
+            _, salt, h = simpan.split("$")
+            return hmac.compare_digest(hashlib.scrypt((p or "").encode(), salt=bytes.fromhex(salt), n=2 ** 14, r=8, p=1).hex(), h)
+        except Exception:
+            return False
+
+
+    _HASH_PALSU = hash_pin(pin_acak())  # dipakai agar waktu respons sama baik akun ada maupun tidak
+
+
+    def cek_pin_palsu(p):
+        """Hitung hash yang sama beratnya, hasilnya selalu salah. Menutup perbedaan waktu antara 'akun tidak ada' dan 'PIN salah'."""
+        cek_pin(p, _HASH_PALSU)
+        return False
+
+
+    # ---------- kunci internal dan email ----------
+    def kunci_internal(email):
+        return str(email or "").endswith("@" + DOMAIN_INTERNAL)
+
+
+    def kunci_baru(peran, ada):
+        """Kunci internal unik untuk akun baru tanpa email. `ada` = himpunan kunci yang sudah dipakai."""
+        awal = {"Pengurus": "pgr", "Nasabah": "nsb", "Pengepul": "pgp"}.get(peran, "akn")
+        while True:
+            k = f"{awal}-{secrets.token_hex(5)}@{DOMAIN_INTERNAL}"
+            if k not in ada:
+                return k
+
+
+    def surel_tampil(u):
+        """Email yang boleh ditampilkan: email opsional, atau email lama bila kunci akun itu memang email asli. Kosong jika tidak ada."""
+        s = (u.get("surel") or "").strip()
+        if s:
+            return s
+        e = u.get("email") or ""
+        return "" if kunci_internal(e) else e
+
+
+    # ---------- pencocokan login ----------
+    def cocok(users, peran, nama, wa):
+        """Akun dengan peran, nama (setelah dinormalisasi), dan nomor WhatsApp yang sama persis. Bisa lebih dari satu hanya bila data lama ganda."""
+        n, w = norm_nama(nama), norm_wa(wa)
+        if not n or not w:
+            return []
+        return [u for u in users if u.get("peran") == peran and norm_nama(u.get("nama")) == n and norm_wa(u.get("hp")) == w]
+
+
+    def cocok_tanpa_wa(users, nama):
+        """Nasabah bernama sama yang tidak punya nomor WhatsApp (dicatat hanya dengan nama). Dipakai untuk mencegah pendaftaran ganda orang yang sama."""
+        n = norm_nama(nama)
+        return [u for u in users if n and u.get("peran") == "Nasabah" and norm_nama(u.get("nama")) == n and not norm_wa(u.get("hp"))]
+
+
+    def cari_nasabah(users, nama, wa):
+        """Nasabah yang cocok: nama + WhatsApp bila WhatsApp diisi, atau nama saja untuk Nasabah tanpa WhatsApp."""
+        return cocok(users, "Nasabah", nama, wa) if norm_wa(wa) else cocok_tanpa_wa(users, nama)
+
+
+    def identitas_ganda(users, peran, nama, wa, kecuali=None):
+        """Akun lain (peran sama) yang sudah memakai kombinasi nama + nomor WhatsApp ini. Dipakai saat membuat/mengubah akun."""
+        return [u for u in cocok(users, peran, nama, wa) if u.get("email") != kecuali]
+
+
+    def kunci_percobaan(peran, nama, wa):
+        """Kunci pembatas percobaan login. Tidak memuat PIN, dan bentuknya sama untuk akun yang ada maupun tidak ada."""
+        return "id:" + hashlib.sha256(f"{peran}|{norm_nama(nama)}|{norm_wa(wa)}".encode()).hexdigest()[:24]
+
+
+    def kunci_percobaan_wa(wa):
+        return "wa:" + hashlib.sha256(norm_wa(wa).encode()).hexdigest()[:24]
+
+
+    def siap_login(u):
+        """True bila akun aktif dan punya nomor WhatsApp sah serta PIN."""
+        return bool(u.get("aktif") and norm_wa(u.get("hp")) and u.get("pin"))
+    return types.SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('__')})
+
+
+akun = _modul_akun()
+
+
+# ==========================================================================
+# MODUL: izin  (dahulu berkas izin.py, kini digabung ke app.py; dipakai sebagai `izin.nama_fungsi`)
+# ==========================================================================
+def _modul_izin():
+    """Hak akses Pengurus EcoLedger Darling.
+
+Murni data dan fungsi kecil (tanpa Streamlit), supaya mudah diuji.
+
+Prinsip:
+  - Akun Pengurus lama (belum punya kolom "level") otomatis menjadi Pengurus Utama, jadi tidak ada
+    fitur yang tiba-tiba terkunci setelah pembaruan.
+  - Level hanya mengatur MENU/halaman mana yang terbuka. Aturan bisnis (saldo, persetujuan, dll.) tidak berubah.
+  - Pembatasan dicek di server pada setiap proses halaman (menu yang tidak diizinkan tidak pernah dijalankan),
+    bukan hanya disembunyikan di tampilan.
+"""
+
+    import os
+
+    # Mode hak akses Pengurus. BAWAAN: sama rata (semua akun Pengurus berhak penuh, sesuai kesepakatan dengan pengurus bank sampah).
+    # Untuk membedakan hak akses per level, isi Secrets/environment HAK_AKSES_PENGURUS = "bertingkat". Level yang sudah tersimpan
+    # di akun tidak dihapus, jadi bisa kembali ke "bertingkat" kapan saja tanpa kehilangan pengaturan.
+    SAMA_RATA = os.environ.get("HAK_AKSES_PENGURUS", "sama_rata").strip().lower() != "bertingkat"
+
+    UTAMA = "Pengurus Utama"
+    OPERASIONAL = "Pengurus Operasional"
+    KEUANGAN = "Pengurus Keuangan"
+    LEVEL = (UTAMA, OPERASIONAL, KEUANGAN)
+    LEVEL_BAWAAN = UTAMA  # untuk akun Pengurus lama yang belum punya level
+
+    KETERANGAN = {
+        UTAMA: "Semua menu, termasuk pengelolaan akun Pengurus, pembaruan informasi, import data, dan pembersihan data.",
+        OPERASIONAL: "Setoran, data nasabah dan pengepul (tanpa akun Pengurus), stok, serta jenis dan harga sampah.",
+        KEUANGAN: "Saldo dan penarikan, penjualan ke pengepul, pengeluaran, dana sedekah dan penyalurannya, import saldo awal, dan laporan keuangan.",
+    }
+
+    SEMUA = set(LEVEL)
+    _U, _O, _K = {UTAMA}, {UTAMA, OPERASIONAL}, {UTAMA, KEUANGAN}
+
+    # menu -> level yang boleh membukanya
+    HALAMAN = {
+        "Beranda": SEMUA, "Notifikasi": SEMUA, "Panduan Penggunaan": SEMUA, "Nasabah": SEMUA, "Stok Sampah": SEMUA, "Pengaturan": SEMUA,
+        "Input Setoran": _O, "Kelola Setoran": _O, "Jenis Sampah & Harga": _O, "Data Pengguna": _O,
+        "Penarikan Saldo": _K, "Penjualan Pengepul": _K, "Pengeluaran Operasional": _K, "Dana Sedekah": _K, "Laporan": _K, "Import Data Nasabah": _K,
+        "Riwayat Aktivitas": _U, "Update & Pengumuman": _U,
+    }
+
+    # kartu keuangan di Beranda (angka kas) hanya untuk level ini
+    LIHAT_KEUANGAN = _K
+    # mengelola akun Pengurus (tambah, ubah level, aktif/nonaktif)
+    KELOLA_PENGURUS = _U
+    # mengatur nomor WhatsApp pengurus, cadangan data, pembersihan data percobaan
+    KELOLA_SISTEM = _U
+
+
+    def level_pengurus(u):
+        """Level akun Pengurus. Nilai kosong atau tidak dikenal dianggap Pengurus Utama (akun lama)."""
+        if not u or u.get("peran") != "Pengurus":
+            return None
+        if SAMA_RATA:
+            return UTAMA  # mode sama rata: semua Pengurus setara
+        lv = u.get("level")
+        return lv if lv in LEVEL else LEVEL_BAWAAN
+
+
+    def boleh_halaman(u, halaman):
+        lv = level_pengurus(u)
+        return lv is not None and lv in HALAMAN.get(halaman, set())
+
+
+    def boleh_keuangan(u): return level_pengurus(u) in LIHAT_KEUANGAN
+    def boleh_kelola_pengurus(u): return level_pengurus(u) in KELOLA_PENGURUS
+    def boleh_sistem(u): return level_pengurus(u) in KELOLA_SISTEM
+
+
+    def menu_untuk(u, semua_menu):
+        """Saring kamus menu Pengurus sesuai level akun. Urutan asli dipertahankan."""
+        return {k: v for k, v in semua_menu.items() if boleh_halaman(u, k)}
+
+
+    def utama_aktif(users, kecuali=None):
+        """Akun Pengurus Utama yang masih aktif (opsional: tanpa akun dengan email `kecuali`)."""
+        return [x for x in users if x.get("peran") == "Pengurus" and x.get("aktif") and level_pengurus(x) == UTAMA and x["email"] != kecuali]
+    return types.SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('__')})
+
+
+izin = _modul_izin()
+
+
+# ==========================================================================
+# MODUL: versi  (dahulu berkas versi.py, kini digabung ke app.py; dipakai sebagai `versi.nama_fungsi`)
+# ==========================================================================
+def _modul_versi():
+    """Nomor versi dan riwayat pembaruan EcoLedger Darling.
+
+Daftar ini ditulis oleh tim pembuat dan hanya memuat perubahan yang benar-benar ada di kode.
+Dipakai oleh halaman Pemantauan. Tambahkan entri baru di paling atas setiap kali aplikasi diperbarui
+dan naikkan VERSI.
+"""
+
+    VERSI = "2.2.0"
+
+    RIWAYAT = [
+        ("2.2.0", "2026-12-09", "Metode Tabungan, Tunai, dan Sedekah; desain kartu hijau",
+         ["Input Setoran punya tiga metode: Tabungan (masuk saldo), Tunai (dibayar langsung, saldo tidak bertambah), dan Sedekah (dana untuk masjid).",
+          "Pembayaran Tunai dicatat dengan tanggal dan status Belum dibayar / Sudah dibayar; dapat dibatalkan bila salah catat.",
+          "Menu baru Dana Sedekah: status Menunggu penyaluran / Sudah disalurkan, pencatatan penyaluran ke masjid, dan riwayatnya. Dana sedekah terpisah dari kas operasional.",
+          "Net Kas diaudit ulang: dana sedekah dikurangkan, bukan dianggap keuntungan. Dashboard menambah kartu metode transaksi dan dana sedekah, semua bisa diklik.",
+          "Filter periode ditambah Hari ini, Minggu ini, dan Tahun ini; laporan baru: Pembayaran tunai, Dana sedekah, Penyaluran sedekah.",
+          "Nasabah boleh hanya bernama (tanpa WhatsApp, PIN, saldo awal), termasuk lewat import.",
+          "Seluruh kartu memakai gradasi hijau; sidebar menutup otomatis setelah menu dipilih dan dibuka lagi dengan tombol hamburger."]),
+        ("2.1.0", "2026-12-06", "Sistem login baru dan persiapan data asli",
+         ["Semua akun (Pengurus, Nasabah, Pengepul) masuk dengan Nama Lengkap + Nomor WhatsApp + PIN; email tidak lagi diperlukan.",
+          "Nama login tidak membedakan huruf besar/kecil dan spasi berlebih; nama asli di profil tidak berubah.",
+          "Pendaftaran Nasabah dan Pengepul hanya oleh Pengurus; PIN disimpan sebagai hash, ada pembatasan percobaan masuk.",
+          "Mode Demo dan data contoh dihapus; dashboard Pengurus, Nasabah, dan Pengepul tetap ada.",
+          "Halaman Monitoring Aplikasi untuk tim pembuat, dengan tampilan baca-saja Pengurus, Nasabah, dan Pengepul.",
+          "Alat pembersihan data percobaan dari baris perintah (dengan cadangan dan uji coba tanpa mengubah data)."]),
+        ("2.0.0", "2026-12-05", "Pengembangan lanjutan",
+         ["Tampilan baru yang lebih rapi dan konsisten; landing page beranimasi dengan bagian Update Terbaru.",
+          "Menu Pengurus dikelompokkan; kartu dashboard dapat diklik untuk melihat rincian dengan filter periode.",
+          "Panduan Penggunaan tersedia sebelum dan sesudah login.",
+          "Import data Nasabah dan saldo awal dari Excel/CSV; saldo awal dicatat sebagai saldo pembuka (bukan setoran).",
+          "Banyak akun Pengurus dengan tiga level hak akses dan Riwayat Aktivitas.",
+          "Alat pembersihan data percobaan dengan cadangan otomatis.",
+          "Halaman Pemantauan untuk tim pembuat (akun terpisah, hanya baca).",
+          "Cadangan harian otomatis, pencatatan error, dan peringatan jika data belum tersimpan."]),
+        ("1.x", "2026-11", "Versi sebelumnya",
+         ["Nomor Nasabah otomatis, Mode Demo, Panduan Penggunaan, Notifikasi, Nomor WhatsApp, Landing page awal."]),
+    ]
+    return types.SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('__')})
+
+
+versi = _modul_versi()
+
+
+# ==========================================================================
+# MODUL: tema  (dahulu berkas tema.py, kini digabung ke app.py; dipakai sebagai `tema.nama_fungsi`)
+# ==========================================================================
+def _modul_tema():
+    """Tema tampilan EcoLedger Darling (satu sumber CSS untuk seluruh aplikasi).
+
+Sebelumnya gaya tersebar di beberapa blok <style> yang saling menimpa. Berkas ini menggabungkannya
+menjadi satu sistem desain yang konsisten. Tidak ada logika bisnis di sini, hanya tampilan.
+
+Prinsip:
+  - hijau tua untuk identitas dan hal terpenting, hijau sedang untuk tombol, hijau muda untuk latar lembut,
+    lime hanya sebagai aksen kecil di atas hijau tua, krem hangat mengikuti warna latar logo.
+  - kartu putih bersih dengan bayangan lembut; hanya satu kartu utama per halaman yang berlatar hijau tua.
+  - tulisan dasar 16 px, kontras tinggi, tombol dan kolom isian minimal 44 px (nyaman untuk pengguna lanjut usia).
+  - animasi hanya fade/slide singkat; seluruhnya dimatikan bila perangkat meminta gerak dikurangi.
+"""
+    import re
+
+    FONT = "@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');"
+
+    CSS = "<style>" + FONT + """
+:root{
+ --forest:#123F2C;--pine:#14543B;--emerald:#21834F;--sage:#6FAE86;--mint:#E3EFE3;--mist:#F0F5EC;
+ --lime:#B8E64B;--cream:#FDF9EB;--page:#F6F6EE;--card:#FFFFFF;--ink:#1D3226;--mute:#58695E;--line:#DCE4D7;
+ --warn-bg:#FFF6DB;--warn-bd:#EBD790;--warn-tx:#5B4500;--bad:#A63B2B;
+ --sh:0 1px 2px rgba(18,63,44,.06),0 6px 18px rgba(18,63,44,.06);--sh2:0 2px 4px rgba(18,63,44,.08),0 12px 28px rgba(18,63,44,.12);
+ /* nama lama dipertahankan agar kode lama tetap bekerja */
+ --g9:var(--forest);--g7:var(--emerald);--g1:var(--mint);--bg:var(--page);--bd:var(--line);--ttl:var(--forest);--sec:var(--mute);--cd:#fff;--ac:var(--emerald);--sh1:var(--sh);
+}
+html,body,.stApp,button,input,textarea,select{font-family:'Plus Jakarta Sans','Segoe UI',system-ui,sans-serif!important}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+html,body{margin:0;padding:0}
+.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:var(--page);color:var(--ink)}
+[data-testid="stApp"],[data-testid="stAppViewContainer"]{margin:0;padding:0;border:0;top:0}
+#MainMenu,footer,[data-testid="stDecoration"],[data-testid="stAppDeployButton"]{display:none}
+header[data-testid="stHeader"]{background:transparent;border:0;box-shadow:none}
+[data-testid="stExpandSidebarButton"],[data-testid="stExpandSidebarButton"] *{color:var(--forest)!important}
+.block-container{max-width:1180px;padding:3.2rem 2rem 4rem}
+html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{max-width:100vw;overflow-x:hidden}
+[data-testid="stMain"] [data-testid="stMarkdownContainer"],[data-testid="stMain"] [data-testid="stElementContainer"]{min-width:0;max-width:100%}
+h1,h2,h3{color:var(--forest);letter-spacing:-.01em}
+h2,h3{font-weight:700;font-size:1.1rem}
+[data-testid="stMain"] p,[data-testid="stMain"] li{line-height:1.6}
+a{color:var(--emerald)}
+:focus-visible{outline:3px solid rgba(33,131,79,.45);outline-offset:2px}
+
+/* ---------- judul halaman ---------- */
+.hd{display:flex;justify-content:space-between;align-items:center;gap:.8rem;flex-wrap:wrap;margin-bottom:1.5rem;padding-bottom:1.1rem;border-bottom:1px solid var(--line)}
+.hd h1{font-size:1.65rem;font-weight:800;color:var(--forest);margin:0;padding:0;letter-spacing:-.02em;line-height:1.2}
+.hd p{margin:.35rem 0 0;color:var(--mute);font-size:.95rem;line-height:1.55}
+.bc{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--mute);margin-bottom:.4rem}
+.bc b{color:var(--emerald);font-weight:700}
+.hd .rt{display:inline-flex;align-items:center;gap:.45rem;font-size:.82rem;font-weight:600;color:var(--forest);background:#fff;border:1px solid var(--line);border-radius:99px;padding:.4rem .95rem}
+.hd .rt::before{content:"";width:14px;height:14px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23123F2C' stroke-width='2' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='3'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E") center/contain no-repeat}
+.sec{margin:2rem 0 .8rem;display:flex;align-items:baseline;flex-wrap:wrap;gap:.4rem .7rem}
+.sec b{font-size:1.08rem;font-weight:700;color:var(--forest);letter-spacing:-.005em}
+.sec span{font-size:.82rem;color:var(--mute)}
+
+/* ---------- kartu ---------- */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1rem 1.15rem;box-shadow:var(--sh);position:relative;overflow:hidden}
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--emerald)}
+.grid .card:nth-child(4n+2)::before{background:var(--sage)}
+.grid .card:nth-child(4n+3)::before{background:var(--lime)}
+.grid .card:nth-child(4n+4)::before{background:var(--pine)}
+.card small{display:block;color:var(--mute);font-size:.82rem;font-weight:600;margin-bottom:.2rem}
+.card b{display:block;font-size:1.45rem;font-weight:800;color:var(--forest);font-variant-numeric:tabular-nums;letter-spacing:-.015em;overflow-wrap:anywhere}
+.card i{display:block;font-style:normal;font-size:.78rem;color:var(--mute);margin-top:.15rem}
+.net{background:var(--forest);border-radius:18px;padding:1.4rem 1.7rem;color:#cfe3d6;box-shadow:var(--sh2);position:relative;overflow:hidden}
+.net::after{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:radial-gradient(circle,rgba(184,230,75,.18),transparent 70%)}
+.net .nt{display:flex;justify-content:space-between;align-items:center}
+.net span{font-size:.9rem;font-weight:600}
+.net b{display:block;font-size:2.5rem;font-weight:800;color:var(--lime);line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.02em;overflow-wrap:anywhere}
+.net small{display:block;color:#a9cbb6;font-size:.84rem;margin-top:.3rem}
+.ic{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:var(--mint);color:var(--forest)}
+.ic svg{width:18px;height:18px}
+
+/* kartu dashboard yang bisa diklik: kartu HTML + tombol transparan yang menutupi seluruh kartu */
+.st-key-kcg1,.st-key-kcg2,[class*="st-key-kcg3"],.st-key-kcg4{display:grid!important;gap:.95rem!important;margin-bottom:.2rem}
+.st-key-kcg1{grid-template-columns:minmax(0,24rem)}
+.st-key-kcg2{grid-template-columns:repeat(2,minmax(0,1fr))}
+[class*="st-key-kcg3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.st-key-kcg4{grid-template-columns:repeat(4,minmax(0,1fr))}
+[class*="st-key-kc_"]{position:relative;gap:0!important;min-width:0}
+[class*="st-key-kc_"] [data-testid="stMarkdownContainer"]{margin-bottom:0!important}
+[class*="st-key-kc_"]>[data-testid="stElementContainer"]:first-child{flex-shrink:0!important;height:auto!important}
+[class*="st-key-kc_"]>[data-testid="stElementContainer"]:last-child{position:absolute;inset:0;z-index:3;margin:0!important}
+[class*="st-key-kc_"] .stButton,[class*="st-key-kc_"] .stButton>button{width:100%!important;height:100%!important;min-height:0!important}
+[class*="st-key-kc_"] .stButton>button{background:transparent!important;border:0!important;border-radius:16px;color:transparent!important;box-shadow:none!important;cursor:pointer;padding:0}
+[class*="st-key-kc_"] .stButton>button *{color:transparent!important}
+[class*="st-key-kc_"] .stButton>button:focus-visible{outline:3px solid var(--emerald)!important;outline-offset:3px}
+.kc{display:flex;flex-direction:column;gap:.3rem;box-sizing:border-box;min-height:8.2rem;padding:1.05rem 1.15rem;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:var(--sh);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+[class*="st-key-kc_"]:hover .kc{transform:translateY(-2px);box-shadow:var(--sh2);border-color:var(--sage)}
+.kc .kt{display:flex;align-items:center;gap:.6rem;font-size:.86rem;font-weight:700;color:var(--mute);line-height:1.3}
+.kc b{display:block;font-size:clamp(1.3rem,2vw,1.7rem);font-weight:800;color:var(--forest);font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.15;overflow-wrap:anywhere;margin-top:.25rem}
+.kc .ks{font-size:.78rem;color:var(--mute);line-height:1.45}
+.kc .kgo{margin-top:auto;padding-top:.45rem;font-size:.78rem;font-weight:700;color:var(--emerald)}
+.kc.hero{background:var(--forest);border-color:var(--forest);box-shadow:var(--sh2)}
+.kc.hero .kt,.kc.hero .ks{color:#a9cbb6}.kc.hero b{color:var(--lime)}.kc.hero .kgo{color:var(--lime)}
+.kc.hero .ic{background:rgba(255,255,255,.12);color:var(--lime)}
+.kc.flat .kgo{display:none}
+.kc.tone-w{border-color:var(--warn-bd);background:#FFFBEB}
+.kc .ic{width:32px;height:32px}.kc .ic svg{width:17px;height:17px}
+
+/* ---------- label status, tabel, keadaan kosong ---------- */
+.pill{display:inline-block;padding:.14rem .7rem;border-radius:99px;font-size:.76rem;font-weight:700;white-space:nowrap}
+.p-w{background:#FFF1C4;color:#6D5000}.p-o{background:#DDF0D2;color:#1B5E2A}.p-x{background:#ECEFEA;color:#4B5A50}
+.tw{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid var(--line);border-radius:14px;font-size:.88rem;box-shadow:var(--sh);overflow:hidden}
+.tbl th{text-align:left;color:var(--mute);font-weight:700;font-size:.74rem;letter-spacing:.03em;padding:.65rem .9rem;border-bottom:1px solid var(--line);background:#F7FAF4}
+.tbl td{padding:.65rem .9rem;border-bottom:1px solid #E9EFE5}.tbl tr:last-child td{border-bottom:0}.tbl .r{text-align:right;font-variant-numeric:tabular-nums}
+.tbl tr:hover td{background:#FAFCF8}
+.empty{background:#fff;border:1px dashed #BFCFBB;border-radius:14px;padding:1.4rem;text-align:center;color:var(--mute);font-size:.92rem}
+.es{display:flex;flex-direction:column;align-items:center;text-align:center;padding:2.2rem 1.4rem;margin-top:.5rem;background:#fff;border:1px dashed #BFCFBB;border-radius:16px}
+.es .ic{width:52px;height:52px;border-radius:14px;margin-bottom:.9rem}.es .ic svg{width:25px;height:25px}
+.es b{font-size:1.02rem;font-weight:700;color:var(--forest)}
+.es p{margin:.35rem 0 0;max-width:30rem;font-size:.9rem;line-height:1.6;color:var(--mute)}
+.notice{background:var(--warn-bg);border:1px solid var(--warn-bd);border-radius:14px;padding:.8rem 1.05rem;margin:.6rem 0;font-size:.92rem;color:var(--warn-tx)}
+.notice b{color:var(--warn-tx)}.notice .tw{margin-top:.55rem}
+.ro{background:var(--warn-bg);color:var(--warn-tx);border-radius:12px;padding:.45rem .95rem;font-size:.84rem;margin-bottom:.8rem}
+.ro.ro-bar{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .6rem;border:1px solid var(--warn-bd);padding:.6rem 1rem;line-height:1.45;margin:0 0 .7rem}
+.ro.ro-bar b{font-size:.72rem;letter-spacing:.06em;background:#7a5600;color:#fff3cf;border-radius:99px;padding:.1rem .6rem}
+.bar{height:6px;background:var(--mint);border-radius:9px;margin-top:.55rem}.bar i{display:block;height:100%;background:var(--emerald);border-radius:9px}
+.brand{font-weight:800;font-size:1.25rem;color:var(--forest)}.brand span{display:block;font-weight:500;font-size:.75rem;color:var(--mute)}
+.chip{display:inline-block;background:rgba(184,230,75,.18);color:var(--lime)!important;border-radius:99px;font-size:.72rem;font-weight:700;padding:.15rem .7rem;margin:.1rem 0 .7rem}
+
+/* ---------- komponen bawaan Streamlit ---------- */
+[data-testid="stWidgetLabel"] p{font-size:.92rem;font-weight:600;color:var(--ink)}
+[data-testid="stMain"] [data-baseweb="input"],[data-testid="stMain"] [data-baseweb="base-input"],[data-testid="stMain"] [data-baseweb="select"]>div,[data-testid="stMain"] [data-baseweb="textarea"]{background:#fff;border-color:#C9D6C5;border-radius:10px}
+[data-testid="stMain"] [data-baseweb="input"] input,[data-testid="stMain"] [data-baseweb="select"] input{min-height:2.6rem}
+[data-testid="stMain"] [data-baseweb="input"]:focus-within,[data-testid="stMain"] [data-baseweb="select"]>div:focus-within{border-color:var(--emerald);box-shadow:0 0 0 3px rgba(33,131,79,.15)}
+.stButton>button,.stDownloadButton>button,.stFormSubmitButton>button,.stLinkButton>a{border-radius:10px;font-weight:700;min-height:2.8rem;transition:background-color .15s ease,box-shadow .15s ease,transform .15s ease}
+[data-testid="stMain"] [data-testid="stBaseButton-primary"],[data-testid="stMain"] [data-testid="stBaseButton-primaryFormSubmit"]{background:var(--emerald);color:#fff;border:0}
+[data-testid="stMain"] [data-testid="stBaseButton-primary"]:hover,[data-testid="stMain"] [data-testid="stBaseButton-primaryFormSubmit"]:hover{background:var(--forest);color:#fff;box-shadow:0 4px 12px rgba(18,63,44,.22)}
+[data-testid="stMain"] [data-testid="stBaseButton-primary"]:disabled{background:#CFD9CC;color:#fff;box-shadow:none}
+[data-testid="stMain"] [data-testid="stBaseButton-secondary"],[data-testid="stMain"] [data-testid="stBaseButton-secondaryFormSubmit"]{background:#fff;color:var(--forest);border:1px solid #B7CBB4}
+[data-testid="stMain"] [data-testid="stBaseButton-secondary"]:hover{background:var(--mist);color:var(--forest);border-color:var(--emerald)}
+[data-testid="stMain"] [data-testid="stBaseButton-tertiary"]{color:var(--forest)}
+[data-testid="stMain"] [data-testid="stPlotlyChart"],[data-testid="stMain"] [data-testid="stDataFrame"]{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--sh)}
+[data-testid="stMain"] [data-testid="stPlotlyChart"]{padding:.5rem .4rem .2rem}
+[data-testid="stMain"] [data-testid="stExpander"],[class*="st-key-trx"],[class*="st-key-wrq"],[class*="st-key-opsi"],[class*="st-key-jbox"],[class*="st-key-rolebox"],[class*="st-key-loginbox"],[class*="st-key-kartu"]{background:#fff!important;border:1px solid var(--line)!important;border-radius:14px;box-shadow:var(--sh);color:var(--ink)}
+[data-testid="stMain"] [data-testid="stExpander"] summary{font-weight:600}
+[class*="st-key-rolebox"]{background:var(--mist)!important}
+[data-testid="stCaptionContainer"]{color:var(--mute)!important}
+[data-testid="stMain"] [data-testid="stTabs"] [data-baseweb="tab-list"]{gap:.25rem;border-bottom:1px solid var(--line)}
+[data-testid="stMain"] [data-testid="stTabs"] button[role="tab"]{font-weight:600;color:var(--mute);min-height:2.8rem;padding:.4rem 1rem}
+[data-testid="stMain"] [data-testid="stTabs"] button[role="tab"][aria-selected="true"]{color:var(--forest)}
+[data-testid="stMain"] [data-testid="stTabs"] [data-baseweb="tab-highlight"]{background:var(--emerald);height:3px}
+[data-testid="stMain"] [data-testid="stButtonGroup"]{display:inline-flex;background:var(--mint);border:1px solid var(--line);border-radius:12px;padding:3px;gap:2px;width:auto;max-width:100%;flex-wrap:wrap}
+[data-testid="stMain"] [data-testid="stButtonGroup"] button{background:transparent!important;border:0!important;border-radius:9px;color:var(--forest)!important;font-weight:600;min-height:2.2rem;padding:.2rem 1rem;box-shadow:none}
+[data-testid="stMain"] [data-testid="stButtonGroup"] button:hover{background:rgba(255,255,255,.6)!important}
+[data-testid="stMain"] [data-testid="stButtonGroup"] button[data-testid="stBaseButton-segmented_controlActive"],[data-testid="stMain"] [data-testid="stButtonGroup"] button[kind="segmented_controlActive"],[data-testid="stMain"] [data-testid="stButtonGroup"] button[aria-pressed="true"],[data-testid="stMain"] [data-testid="stButtonGroup"] button[aria-checked="true"]{background:var(--forest)!important;color:#fff!important;box-shadow:0 1px 3px rgba(18,63,44,.25)}
+[data-testid="stMain"] [data-testid="stButtonGroup"] button[data-testid="stBaseButton-segmented_controlActive"] *,[data-testid="stMain"] [data-testid="stButtonGroup"] button[kind="segmented_controlActive"] *,[data-testid="stMain"] [data-testid="stButtonGroup"] button[aria-pressed="true"] *,[data-testid="stMain"] [data-testid="stButtonGroup"] button[aria-checked="true"] *{color:#fff!important}
+[class*="st-key-srow"]{border-bottom:1px solid var(--line)}
+[class*="st-key-ntfu"],[class*="st-key-ntfr"]{border-radius:14px;box-shadow:var(--sh);margin-bottom:.2rem;overflow-wrap:anywhere}
+[class*="st-key-ntfu"]{background:#fff!important;border:1px solid var(--line)!important;border-left:5px solid var(--emerald)!important;color:var(--ink)}
+[class*="st-key-ntfr"]{background:#F7FAF5!important;border:1px solid var(--line)!important;color:var(--mute)}
+.lg{text-align:center;margin:.2rem 0 1.1rem}
+.lg img{display:block;width:150px;max-width:52%;height:auto;aspect-ratio:1/1;object-fit:contain;border-radius:20px;margin:0 auto .5rem}
+.lg b{display:block;font-size:1.3rem;font-weight:800;color:var(--forest);line-height:1.25}
+.lg span{display:block;margin-top:.2rem;font-size:.92rem;color:var(--mute)}
+.lg em{display:block;margin-top:.45rem;font-style:normal;font-size:.82rem;color:var(--mute)}
+.lg i{display:block;margin-top:.55rem;font-style:normal;font-size:.8rem;color:var(--mute)}
+.lgt{font-size:.82rem;font-weight:700;color:var(--mute);margin:.2rem 0 .4rem}
+[class*="st-key-barx"]{margin-bottom:.5rem}
+[class*="st-key-barx"] [data-testid="stButtonGroup"]{max-width:100%;flex-wrap:wrap}
+.st-key-barx_bantu{height:0;margin:0 0 -1rem;position:relative;z-index:5;overflow:visible}
+.st-key-barx_bantu>.stElementContainer{position:absolute;right:0;top:.1rem;width:auto}
+.st-key-barx_bantu .stButton>button,.st-key-pnd_hal .stButton>button{min-height:1.9rem;padding:.1rem .55rem;color:var(--forest)}
+[data-testid="stMain"] .stElementContainer:has(style:only-child){margin-bottom:-1rem}
+@media(min-width:641px){[data-testid="stMainBlockContainer"].block-container{padding-top:3.5rem!important}}
+.st-key-detailbar{margin-bottom:.3rem}
+.ringkas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin:.4rem 0 1rem}
+.rumus{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh);padding:1rem 1.2rem;margin:.4rem 0 1rem}
+.rumus .rw{display:flex;justify-content:space-between;gap:1rem;padding:.5rem 0;border-bottom:1px dashed var(--line);font-size:.95rem}
+.rumus .rw:last-child{border-bottom:0}.rumus .rw b{font-variant-numeric:tabular-nums}
+.rumus .rw.tot{font-size:1.1rem;font-weight:800;color:var(--forest);border-top:2px solid var(--forest);margin-top:.3rem;padding-top:.7rem}
+.rumus .rw.min b{color:var(--bad)}.rumus .rw.plus b{color:var(--emerald)}
+
+/* ---------- sidebar ---------- */
+[data-testid="stSidebar"]{background:var(--forest);top:0!important;margin:0!important;border:0!important;min-height:100vh;min-height:100dvh;--sb-pad:1rem;--sb-btn:36px;--sb-row:2.75rem;--sb-line:rgba(255,255,255,.12)}
+[data-testid="stSidebar"] *{color:#e4efe8}
+[data-testid="stSidebarContent"]{min-height:100vh;min-height:100dvh}
+[data-testid="stSidebar"] [data-testid="stSidebarContent"]{padding:0;scrollbar-gutter:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"]{box-sizing:border-box;width:100%;padding:1.1rem var(--sb-pad) .75rem}
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.2rem}
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"]{margin-bottom:0}
+.bx{display:flex;align-items:center;gap:.75rem;box-sizing:border-box;width:100%;margin:0;padding:0 calc(var(--sb-btn) + .5rem) 1rem 0;border-bottom:1px solid var(--sb-line, rgba(255,255,255,.12))}
+.bx img{flex:0 0 44px;width:44px;height:44px;object-fit:contain;background:var(--cream);border-radius:12px}
+.bx div{flex:1 1 auto;min-width:0}
+.bx b{display:block;color:#fff;font-size:1rem;font-weight:700;line-height:1.25}
+.bx span{display:block;margin-top:.2rem;color:#a9cbb6;font-size:.7rem;line-height:1.3}
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"]{position:absolute;top:calc(1.1rem + (44px - var(--sb-btn)) / 2);right:var(--sb-pad);left:auto;width:auto;height:auto;min-height:0;padding:0;margin:0;background:transparent;z-index:5}
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button{display:inline-flex;align-items:center;justify-content:center;width:var(--sb-btn);height:var(--sb-btn);min-width:0;min-height:0;padding:0;margin:0;gap:0;border:0;border-radius:8px;background:transparent}
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button:hover{background:rgba(255,255,255,.08)}
+.me{box-sizing:border-box;width:100%;margin:0 0 .6rem;padding:1rem 0 .9rem;border-bottom:1px solid rgba(255,255,255,.12)}
+.me b{display:block;color:#fff;font-size:.95rem;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+.me span{display:block;margin-top:.15rem;color:#a9cbb6;font-size:.74rem;line-height:1.4}
+[data-testid="stSidebar"] [data-testid="stRadio"],[data-testid="stSidebar"] [data-testid="stRadioGroup"],[data-testid="stSidebar"] [data-testid="stRadioGroup"]>div{width:100%}
+[data-testid="stSidebar"] [data-testid="stRadioGroup"]{display:flex;flex-direction:column;align-items:stretch;gap:.15rem}
+[data-testid="stSidebar"] [data-testid="stRadioOption"]{position:relative;overflow:hidden;display:flex;align-items:center;box-sizing:border-box;width:100%;min-height:var(--sb-row);margin:0;padding:.55rem .9rem;border-radius:10px;cursor:pointer;font-size:.95rem;font-weight:500;line-height:1.3;text-align:left;transition:background-color .2s ease}
+[data-testid="stSidebar"] [data-testid="stRadioOption"]>div{display:flex;align-items:center;justify-content:flex-start;flex:1 1 auto;min-width:0}
+[data-testid="stSidebar"] [data-testid="stRadioOption"]>div>div:first-child{display:none}
+[data-testid="stSidebar"] [data-testid="stRadioOption"]:hover{background:rgba(255,255,255,.08)}
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected]{background:rgba(184,230,75,.16);font-weight:700}
+[data-testid="stSidebar"] [data-testid="stRadioOption"]::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--lime);opacity:0;transform:scaleY(.4);transition:opacity .2s ease,transform .2s ease}
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected]::before{opacity:1;transform:scaleY(1)}
+[data-testid="stSidebar"] [data-testid="stRadioOption"]:focus-within{outline:none}
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-focus-visible]{outline:2px solid var(--lime);outline-offset:-2px}
+[data-testid="stSidebar"] [data-testid="stRadioOption"] [data-testid="stMarkdownContainer"] p{display:flex;align-items:center;gap:.75rem;margin:0;line-height:1.3;text-align:left}
+[data-testid="stSidebar"] [data-testid="stRadioOption"] [role="img"],[data-testid="stSidebar"] .stButton>button [data-testid="stIconMaterial"]{flex:0 0 1.2rem;width:1.2rem!important;height:1.2rem!important;font-size:1.2rem!important;line-height:1.2rem!important;text-align:center;overflow:visible}
+[data-testid="stSidebar"] .stButton>button{justify-content:flex-start;align-items:center;gap:.75rem;width:100%;min-height:var(--sb-row);padding:.55rem .9rem;border:0;border-radius:10px;background:transparent;font-size:.95rem;font-weight:500;text-align:left}
+[data-testid="stSidebar"] .stButton>button,[data-testid="stSidebar"] .stButton>button *{justify-content:flex-start!important;text-align:left!important}
+[data-testid="stSidebar"] .stButton>button [data-has-shortcut]{gap:.75rem}
+[data-testid="stSidebar"] .stButton>button [data-has-shortcut]>span:first-child{flex:0 0 1.2rem;width:1.2rem}
+[data-testid="stSidebar"] .stButton>button [data-testid="stMarkdownContainer"]{flex:1 1 auto;width:auto}
+[data-testid="stSidebar"] .stButton>button p{margin:0}
+[data-testid="stSidebar"] .stButton>button:hover{background:rgba(255,255,255,.08)}
+
+/* ---------- responsif: tablet (<=1024px) dan HP (<=640px) ---------- */
+@media(max-width:1024px){
+ .block-container{max-width:100%;padding:3.4rem 1.2rem 3rem}
+ [data-testid="stSidebar"][aria-expanded="true"]{width:min(18rem,88vw)!important;min-width:0!important;max-width:88vw!important}
+ [data-testid="stExpandSidebarButton"]{background:#fff;border:1px solid var(--line);border-radius:10px;min-width:44px;min-height:44px;box-shadow:var(--sh)}
+ [data-testid="stSidebar"]{--sb-btn:44px;--sb-row:2.9rem}
+ [class*="st-key-kcg3"],.st-key-kcg4{grid-template-columns:repeat(2,minmax(0,1fr))}
+ [class*="st-key-kcg3"] [class*="st-key-kc_"]:first-child,.st-key-kcg4 [class*="st-key-kc_"]:first-child{grid-column:1/-1}
+ [data-testid="stMain"] [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important;gap:.7rem!important}
+ [data-testid="stMain"] [data-testid="stColumn"]{flex:1 1 calc(50% - .7rem)!important;min-width:calc(50% - .7rem)!important;width:auto!important}
+ [data-testid="stMain"] .stButton>button,[data-testid="stMain"] .stDownloadButton>button,[data-testid="stMain"] .stFormSubmitButton>button{min-height:2.9rem}
+ [data-testid="stMain"] [data-baseweb="input"] input,[data-testid="stMain"] [data-baseweb="select"] input,[data-testid="stMain"] textarea{font-size:16px}
+}
+@media(max-width:640px){
+ .block-container{padding:3.4rem .8rem 2.5rem}
+ .hd{align-items:flex-start;margin-bottom:1rem}.hd .rt{align-self:flex-start}.hd h1{font-size:1.4rem}.hd p{font-size:.9rem}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+ .card{padding:.8rem .9rem}.card b{font-size:1.1rem}.card small{font-size:.76rem}
+ .net{padding:1.15rem 1.15rem}.net b{font-size:2.1rem}
+ .st-key-kcg1,.st-key-kcg2,[class*="st-key-kcg3"],.st-key-kcg4{gap:.6rem!important}
+ .st-key-kcg1,[class*="st-key-kcg3"],.st-key-kcg4{grid-template-columns:minmax(0,1fr)}  /* HP: satu kartu per baris agar angka besar dan mudah dibaca */
+ [class*="st-key-kcg3"],.st-key-kcg4{row-gap:.8rem!important}
+ .kc{padding:.85rem .9rem;min-height:7.4rem}.kc b{font-size:1.15rem}.kc .kt{font-size:.78rem}.kc .ic{width:28px;height:28px}
+ .tbl{font-size:.82rem;min-width:30rem}.tbl th,.tbl td{white-space:nowrap;padding:.55rem .7rem}
+ [data-testid="stMain"] [data-testid="stColumn"]{flex:1 1 100%!important;min-width:100%!important}
+ [class*="st-key-srow"]{background:#fff;border:1px solid var(--line);border-radius:14px;padding:.7rem .75rem .5rem;margin-bottom:.6rem;box-shadow:var(--sh)}
+ [class*="st-key-srow"] [data-testid="stHorizontalBlock"]{gap:.5rem!important}
+ [data-testid="stMain"] .stButton>button,[data-testid="stMain"] .stDownloadButton>button{width:100%}
+ [class*="st-key-loginbox"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important;gap:.4rem!important}
+ [class*="st-key-loginbox"] [data-testid="stColumn"]{flex:1 1 0!important;min-width:0!important}
+ [class*="st-key-loginbox"] .stButton>button{padding:.3rem .25rem;font-size:.78rem;gap:.2rem}
+ [class*="st-key-loginbox"] [data-testid="stColumn"] .stButton>button p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .lg img{width:130px;max-width:46%}.lg b{font-size:1.15rem}
+ .es{padding:1.6rem 1rem}
+ .ro.ro-bar{font-size:.8rem}
+ [class*="st-key-barx"] [data-testid="stHorizontalBlock"]{gap:.4rem!important}
+ .st-key-barx_bantu>.stElementContainer{top:-2.3rem}
+ [data-testid="stMain"] [data-testid="stPlotlyChart"]{max-width:100%}
+ [data-testid="stMain"] [data-testid="stTabs"] button[role="tab"]{padding:.4rem .7rem;font-size:.88rem}
+}
+@media(max-width:380px){.block-container{padding:3.4rem .6rem 2.5rem}.kc b{font-size:1.02rem}.hd h1{font-size:1.25rem}}
+
+/* ======================================================================
+   v2.2: SEMUA kartu memakai gradasi hijau (tua, emerald, lembut). Tulisan putih/hijau muda berkontras tinggi di kartu tua;
+   kartu yang memuat formulir (expander, wadah berbingkai) memakai gradasi hijau lembut dengan tulisan gelap agar isian tetap terbaca.
+   Ujung gradasi terang sengaja dibatasi (#26835A) supaya tulisan putih tetap kontras >= 4,5:1.
+   ====================================================================== */
+:root{
+ --gr-a:linear-gradient(135deg,#0F4A33 0%,#1A6B47 58%,#26835A 100%);
+ --gr-b:linear-gradient(135deg,#14543B 0%,#1E7A4E 60%,#278558 100%);
+ --gr-c:linear-gradient(135deg,#0B3D2B 0%,#13603F 55%,#24805A 100%);
+ --gr-hero:linear-gradient(135deg,#08301F 0%,#0F4A33 50%,#1A6B47 100%);
+ --gr-soft:linear-gradient(145deg,#E3F0E4 0%,#EEF6EA 55%,#F7FAF3 100%);
+ --gr-soft2:linear-gradient(145deg,#D6EBDB 0%,#E6F2E3 100%);
+ --on-g:#FFFFFF;--on-g2:#D6EDDF;--on-g3:#C3E3D0;
+ --kilau:radial-gradient(circle at 100% 0%,rgba(184,230,75,.20),transparent 55%);
+}
+/* kartu tua */
+.card,.kc,.net,.rumus,.es,.empty,.lp-mf,.lp-user,.lp-nw,.lp-kosong,[class*="st-key-lp_k_"],[data-testid="stMetric"]{
+ background:var(--kilau),var(--gr-a)!important;border:1px solid rgba(255,255,255,.10)!important;border-radius:18px!important;
+ box-shadow:0 2px 4px rgba(11,61,43,.12),0 10px 24px rgba(11,61,43,.16)!important;color:var(--on-g)!important;
+ transition:transform .2s ease,box-shadow .2s ease,filter .2s ease}
+.grid .card:nth-child(3n+2),.lp-manfaat>:nth-child(3n+2),.lp-berita>:nth-child(3n+2),[class*="st-key-kcg"]>:nth-child(3n+2) .kc{background:var(--kilau),var(--gr-b)!important}
+.grid .card:nth-child(3n+3),.lp-manfaat>:nth-child(3n+3),.lp-berita>:nth-child(3n+3),[class*="st-key-kcg"]>:nth-child(3n+3) .kc{background:var(--kilau),var(--gr-c)!important}
+.kc.hero,.net{background:var(--kilau),var(--gr-hero)!important}
+.card:hover,.lp-mf:hover,.lp-user:hover,.lp-nw:hover,[data-testid="stMetric"]:hover{transform:translateY(-3px);box-shadow:0 4px 8px rgba(11,61,43,.14),0 16px 32px rgba(11,61,43,.22)!important;filter:brightness(1.05)}
+[class*="st-key-kc_"]:hover .kc{filter:brightness(1.06);border-color:rgba(184,230,75,.45)!important}
+.card::before,.lp-user::before{background:var(--lime)!important;opacity:.85}
+/* tulisan pada kartu tua */
+.card small,.kc .kt,.kc .ks,.net span,.net small,.es p,.empty,.lp-mf div div,.lp-user div,.lp-nw p,.lp-nw .nm,.lp-kosong,[data-testid="stMetricLabel"],[data-testid="stMetricLabel"] *{color:var(--on-g2)!important}
+.card b,.kc b,.es b,.lp-mf b,.lp-user b,.lp-nw b,.lp-kosong b,[data-testid="stMetricValue"],[data-testid="stMetricValue"] *{color:var(--on-g)!important}
+.card i,.kc .kgo{color:var(--on-g3)!important}.kc .kgo,.net b,.kc.hero b{color:var(--lime)!important}
+.kc .ic,.es .ic,.lp-ic,.lp-mf .lp-ic{background:rgba(255,255,255,.16)!important;color:#fff!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+.kc .ic svg,.es .ic svg,.lp-ic svg{stroke:#fff}
+.kc.hero .ic{color:var(--lime)!important}.kc.hero .ic svg{stroke:var(--lime)}
+.kc.tone-w{background:linear-gradient(135deg,#6B4F00,#8A6A0A)!important}
+.lp-nw .nk{background:rgba(255,255,255,.16)!important;color:#fff!important}
+.es,.empty{border-style:solid!important}
+.rumus .rw{border-bottom-color:rgba(255,255,255,.22)!important;color:var(--on-g2)}.rumus .rw b{color:#fff}
+.rumus .rw.plus b{color:var(--lime)!important}.rumus .rw.min b{color:#FFC7BB!important}
+.rumus .rw.tot{color:#fff!important;border-top-color:rgba(255,255,255,.55)!important}.rumus .rw.tot b{color:var(--lime)!important}
+.lp-foot{background:var(--kilau),var(--gr-hero)!important;box-shadow:0 12px 28px rgba(11,61,43,.22)}
+/* tabel: kepala bergradasi hijau */
+.tbl{border-radius:16px!important}
+.tbl th{background:var(--gr-b)!important;color:#fff!important;border-bottom:0!important}
+.tbl tr:hover td{background:#F0F7EE!important}
+/* kartu yang memuat formulir/isian: gradasi hijau lembut, tulisan gelap */
+[data-testid="stMain"] [data-testid="stExpander"],[class*="st-key-trx"],[class*="st-key-wrq"],[class*="st-key-opsi"],[class*="st-key-jbox"],[class*="st-key-loginbox"],[class*="st-key-kartu"],[class*="st-key-srow"]{
+ background:var(--gr-soft)!important;border:1px solid #BFD6C0!important;border-radius:18px!important;box-shadow:0 1px 3px rgba(18,63,44,.08),0 8px 20px rgba(18,63,44,.08)!important;transition:box-shadow .2s ease,transform .2s ease}
+[data-testid="stMain"] [data-testid="stExpander"]:hover,[class*="st-key-trx"]:hover,[class*="st-key-wrq"]:hover,[class*="st-key-opsi"]:hover,[class*="st-key-kartu"]:hover{box-shadow:0 3px 6px rgba(18,63,44,.10),0 14px 28px rgba(18,63,44,.14)!important;transform:translateY(-1px)}
+[data-testid="stMain"] [data-testid="stExpander"] details>summary{background:var(--gr-b);color:#fff!important;border-radius:17px 17px 0 0;padding:.7rem 1rem}
+[data-testid="stMain"] [data-testid="stExpander"] details:not([open])>summary{border-radius:17px}
+[data-testid="stMain"] [data-testid="stExpander"] details>summary *{color:#fff!important}
+[data-testid="stMain"] [data-testid="stExpander"] details>summary:hover{filter:brightness(1.08)}
+[class*="st-key-rolebox"]{background:var(--gr-soft2)!important}
+[class*="st-key-ntfu"]{background:var(--gr-soft2)!important;border:1px solid #A9CDB2!important;border-left:6px solid var(--emerald)!important;border-radius:16px!important}
+[class*="st-key-ntfr"]{background:var(--gr-soft)!important;border:1px solid #CFE0D0!important;border-radius:16px!important}
+[data-testid="stMain"] [data-testid="stPlotlyChart"],[data-testid="stMain"] [data-testid="stDataFrame"]{background:var(--gr-soft)!important;border:1px solid #BFD6C0!important;border-radius:18px!important}
+/* tombol hamburger untuk membuka kembali sidebar */
+[data-testid="stExpandSidebarButton"]{position:fixed!important;top:.7rem;left:.7rem;z-index:1000002;width:46px;height:46px;min-width:46px;min-height:46px;border-radius:14px!important;background:var(--gr-hero)!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:0 4px 14px rgba(11,61,43,.35)!important;display:flex!important;align-items:center;justify-content:center;padding:0!important;transition:transform .15s ease}
+[data-testid="stExpandSidebarButton"]:hover{transform:scale(1.06)}
+[data-testid="stExpandSidebarButton"] *{display:none!important}
+[data-testid="stExpandSidebarButton"]::before{content:"";display:block;width:22px;height:16px;background:linear-gradient(#fff 0 0) 0 0/100% 2.5px no-repeat,linear-gradient(#fff 0 0) 0 50%/100% 2.5px no-repeat,linear-gradient(#fff 0 0) 0 100%/100% 2.5px no-repeat}
+[data-testid="stExpandSidebarButton"]:focus-visible{outline:3px solid var(--lime)!important;outline-offset:2px}
+@media(max-width:1024px){.block-container{padding-top:4.4rem!important}}
+@media(max-width:640px){.card b{font-size:1.1rem}.kc{min-height:7.4rem}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>"""
+
+
+    # ---------- judul kelompok pada menu samping ----------
+    # Streamlit hanya punya satu widget radio untuk menu, jadi judul kelompok dibuat dengan CSS: setiap
+    # item pertama dalam kelompok diberi judul kecil (::before) di atasnya. Teks dicetak lewat konten CSS
+    # dan sudah dibersihkan dari karakter selain huruf, angka, spasi, &, dan tanda hubung.
+    def css_kelompok_menu(nama_menu, kelompok):
+        """nama_menu: daftar nama menu sesuai urutan tampil. kelompok: {nama menu pertama kelompok: judul kelompok}."""
+        aturan = []
+        for i, nama in enumerate(nama_menu, 1):
+            judul = kelompok.get(nama)
+            if not judul:
+                continue
+            j = re.sub(r"[^A-Za-z0-9 &\-]", "", judul).upper()
+            margin = "0" if i == 1 else ".7rem"
+            aturan.append(f'[data-testid="stSidebar"] [data-testid="stRadioGroup"]>div:nth-child({i})::before'
+                          f'{{content:"{j}";display:block;margin:{margin} 0 .25rem .9rem;font-size:.66rem;font-weight:700;letter-spacing:.09em;color:#8db79c}}')
+        return "<style>" + "".join(aturan) + "</style>"
+
+
+    # ---------- halaman awal (landing) ----------
+    CSS_LANDING = """<style>
+@keyframes naik{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes mengambang{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-10px) rotate(3deg)}}
+@keyframes berputar{to{transform:rotate(360deg)}}
+@keyframes muncul{from{opacity:0}to{opacity:1}}
+.lp-brand{display:flex;align-items:center;gap:.75rem;min-width:0}
+.lp-brand img{flex:0 0 auto;width:48px;height:48px;object-fit:contain;background:var(--cream);border-radius:13px;border:1px solid var(--line)}
+.lp-brand b{display:block;font-size:1.08rem;font-weight:800;color:var(--forest);line-height:1.2;letter-spacing:-.01em}
+.lp-brand span{display:block;margin-top:.15rem;font-size:.78rem;color:var(--mute);line-height:1.3}
+.st-key-lp_head{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between;gap:.8rem!important;margin-bottom:1.2rem}
+.st-key-lp_head>div:first-child{flex:1 1 auto;min-width:0;width:auto!important}
+.st-key-lp_head>div:not(:first-child){flex:0 0 auto;width:auto!important}
+.st-key-lp_head .stButton>button{width:auto}
+.st-key-lp_hero{position:relative;overflow:hidden;border-radius:24px;padding:3.2rem 3.2rem 3rem!important;gap:0!important;background:var(--forest);isolation:isolate}
+.st-key-lp_hero::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(60% 80% at 100% 0%,rgba(184,230,75,.20),transparent 60%),radial-gradient(50% 70% at 0% 100%,rgba(111,174,134,.22),transparent 65%)}
+.lp-daun{position:absolute;z-index:-1;color:rgba(184,230,75,.16);pointer-events:none}
+.lp-daun svg{width:100%;height:100%}
+.lp-d1{width:150px;height:150px;right:34%;top:-26px;animation:mengambang 9s ease-in-out infinite}
+.lp-d2{width:90px;height:90px;left:46%;bottom:18px;color:rgba(255,255,255,.10);animation:mengambang 11s ease-in-out -3s infinite}
+.lp-d3{width:210px;height:210px;right:-48px;bottom:-60px;color:rgba(255,255,255,.07);animation:berputar 90s linear infinite}
+.lp-hero-in{display:flex;align-items:center;justify-content:space-between;gap:2.4rem;margin-bottom:1.9rem}
+.lp-hero-tx{flex:1 1 auto;min-width:0;max-width:40rem}
+.lp-kicker{display:inline-block;margin-bottom:1rem;padding:.25rem .8rem;border-radius:99px;background:rgba(184,230,75,.16);color:var(--lime);font-size:.78rem;font-weight:700;letter-spacing:.04em;animation:naik .7s ease both}
+.lp-h1{font-size:clamp(2rem,4.6vw,3.1rem);font-weight:800;line-height:1.12;letter-spacing:-.03em;color:#fff;margin:0 0 1.1rem;animation:naik .8s .08s ease both}
+.lp-lead{font-size:1.08rem;line-height:1.75;color:#d7eadf;margin:0;animation:naik .8s .2s ease both}
+.lp-hero-logo{flex:0 0 auto;animation:naik .9s .25s ease both}
+.lp-hero-logo img{display:block;width:clamp(150px,20vw,230px);aspect-ratio:1/1;object-fit:contain;background:var(--cream);border-radius:26px;box-shadow:0 14px 36px rgba(0,0,0,.30);animation:mengambang 8s ease-in-out infinite}
+.st-key-lp_cta{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:.8rem!important;animation:naik .8s .35s ease both}
+.st-key-lp_cta>div{width:auto!important;flex:0 0 auto}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"]{background:var(--lime);color:var(--forest);font-weight:800;border-radius:12px;min-height:3.2rem;padding:.6rem 1.8rem;font-size:1.02rem;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"] p{color:var(--forest);font-weight:800}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"]:hover{background:#CBF26A;color:var(--forest);transform:translateY(-2px)}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-secondary"]{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45);min-height:3.2rem;padding:.6rem 1.5rem}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-secondary"] p{color:#fff}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-secondary"]:hover{background:rgba(255,255,255,.1);border-color:#fff;color:#fff}
+.lp-sec{margin-top:4rem}
+.lp-sec.lp-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:1.4rem 3.2rem}
+.lp-eyebrow{font-size:.76rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--emerald);margin-bottom:.5rem}
+.lp-h2{font-size:clamp(1.45rem,3vw,1.9rem);font-weight:800;color:var(--forest);letter-spacing:-.02em;line-height:1.25}
+.lp-note{margin-top:.6rem;font-size:1rem;line-height:1.65;color:var(--mute);max-width:38rem}
+.lp-body{font-size:1.04rem;line-height:1.8;color:var(--ink);max-width:44rem}
+.lp-body div+div{margin-top:1rem}
+.lp-ic{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:46px;height:46px;border-radius:13px;background:var(--mint);color:var(--forest)}
+.lp-ic svg{width:23px;height:23px}
+.lp-manfaat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:1.4rem}
+.lp-mf{display:flex;gap:1rem;align-items:flex-start;padding:1.2rem;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh);transition:transform .2s ease,box-shadow .2s ease}
+.lp-mf:hover{transform:translateY(-3px);box-shadow:var(--sh2)}
+.lp-mf b{display:block;font-size:1.03rem;font-weight:700;color:var(--forest);line-height:1.35}
+.lp-mf div div{margin-top:.25rem;font-size:.95rem;line-height:1.6;color:var(--mute)}
+.lp-users{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.1rem;margin-top:1.4rem}
+.lp-user{display:flex;flex-direction:column;gap:.7rem;border-radius:20px;padding:1.6rem 1.5rem;background:#fff;border:1px solid var(--line);box-shadow:var(--sh);position:relative;overflow:hidden;transition:transform .2s ease,box-shadow .2s ease}
+.lp-user:hover{transform:translateY(-4px);box-shadow:var(--sh2)}
+.lp-user::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:var(--emerald)}
+.lp-user.lp-u2::before{background:var(--sage)}.lp-user.lp-u3::before{background:var(--lime)}
+.lp-user b{font-size:1.2rem;font-weight:800;color:var(--forest)}
+.lp-user div{font-size:.96rem;line-height:1.7;color:var(--ink)}
+.lp-berita{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1.1rem;margin-top:1.4rem}
+.lp-nw{display:flex;flex-direction:column;gap:.55rem;padding:1.3rem;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh);transition:transform .2s ease,box-shadow .2s ease}
+.lp-nw:hover{transform:translateY(-3px);box-shadow:var(--sh2)}
+.lp-nw .nm{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .7rem;font-size:.8rem;color:var(--mute)}
+.lp-nw .nk{padding:.12rem .65rem;border-radius:99px;background:var(--mint);color:var(--forest);font-weight:700;font-size:.74rem}
+.lp-nw b{font-size:1.08rem;font-weight:700;color:var(--forest);line-height:1.35}
+.lp-nw p{margin:0;font-size:.94rem;line-height:1.65;color:var(--ink)}
+.lp-kosong{display:flex;align-items:center;gap:1rem;margin-top:1.4rem;padding:1.4rem;background:#fff;border:1px dashed #BFCFBB;border-radius:18px;color:var(--mute);font-size:.96rem;line-height:1.6}
+.lp-kosong b{display:block;color:var(--forest);font-size:1rem}
+.lp-foot{margin-top:4rem;padding:1.8rem 2rem;border-radius:22px;background:var(--forest);color:#cfe3d6}
+.lp-foot-in{display:flex;align-items:center;gap:1.1rem;flex-wrap:wrap}
+.lp-foot img{flex:0 0 auto;width:56px;height:56px;object-fit:contain;background:var(--cream);border-radius:14px}
+.lp-foot div.lf{flex:1 1 16rem;min-width:0}
+.lp-foot b{display:block;color:#fff;font-size:1.05rem;font-weight:800;line-height:1.3}
+.lp-foot span{display:block;margin-top:.25rem;font-size:.86rem;line-height:1.6}
+.lp-copy{margin-top:1.1rem;padding-top:1rem;border-top:1px solid rgba(255,255,255,.14);font-size:.78rem;color:#9fc3ad}
+.st-key-lp_pemeliharaan{margin-top:.6rem}
+.st-key-lp_pemeliharaan .stButton>button{min-height:2rem;font-size:.8rem;color:var(--mute);background:transparent;border:0}
+.lp-title{font-size:clamp(1.6rem,3.6vw,2.2rem);font-weight:800;color:var(--forest);letter-spacing:-.02em;line-height:1.2;margin:1.4rem 0 .6rem;animation:naik .6s ease both}
+.lp-desc{font-size:1.02rem;line-height:1.7;color:var(--ink);max-width:40rem;margin-bottom:.4rem}
+.st-key-lp_akun{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.1rem!important;margin-top:1.2rem}
+[class*="st-key-lp_k_"]{background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:var(--sh);padding:1.5rem 1.4rem 1.4rem!important;gap:.9rem!important;transition:transform .2s ease,box-shadow .2s ease;animation:naik .6s ease both}
+[class*="st-key-lp_k_"]:hover{transform:translateY(-3px);box-shadow:var(--sh2)}
+[class*="st-key-lp_k_"] .stButton{margin-top:.7rem}
+.lp-kt{margin-top:.8rem;font-size:1.22rem;font-weight:800;color:var(--forest);line-height:1.3}
+.lp-kd{margin-top:.35rem;font-size:.95rem;line-height:1.65;color:var(--ink)}
+.lp-kd i{display:block;margin-top:.45rem;font-style:normal;color:var(--mute)}
+.lp-pd{max-width:46rem}
+.lp-pd h4{margin:1.6rem 0 .4rem;font-size:1.1rem;color:var(--forest)}
+@supports (animation-timeline:view()){
+ .lp-sec,.lp-foot{animation:naik linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
+}
+@media(max-width:900px){
+ .lp-sec{margin-top:3rem}.lp-sec.lp-split{grid-template-columns:minmax(0,1fr)}
+ .lp-users,.st-key-lp_akun,.lp-manfaat{grid-template-columns:minmax(0,1fr)}
+ .st-key-lp_hero{padding:2.3rem 1.5rem 2.1rem!important}
+ .lp-hero-logo{display:none}
+}
+@media(max-width:640px){
+ .lp-brand img{width:42px;height:42px}.lp-brand b{font-size:1rem}
+ .st-key-lp_hero{border-radius:20px;padding:1.9rem 1.2rem 1.7rem!important}
+ .lp-lead{font-size:1rem}
+ .lp-foot{padding:1.4rem 1.2rem;border-radius:18px}
+ .st-key-lp_cta>div{width:100%!important;flex:1 1 100%}
+ .st-key-lp_cta .stButton>button{width:100%}
+}
+@media(prefers-reduced-motion:reduce){.lp-daun,.lp-hero-logo img{animation:none!important}}
+</style>"""
+
+
+    # ---------- sidebar menutup otomatis setelah menu dipilih (v2.2) ----------
+    # Dijalankan lewat st.html(unsafe_allow_javascript=True). Satu pendengar klik dipasang sekali per halaman peramban. Ia hanya menekan
+    # tombol tutup bawaan Streamlit setelah pengguna memilih salah satu menu (jeda singkat supaya perpindahan halaman berjalan dulu),
+    # sehingga state dan isian formulir tidak disentuh sama sekali. Tombol hamburger (stExpandSidebarButton) membuka sidebar kembali.
+    JS_SIDEBAR = """<script>
+(function(){
+  if (window.__ecoSidebarOtomatis) return;
+  window.__ecoSidebarOtomatis = true;
+  function tutup(){
+    var sb = document.querySelector('[data-testid="stSidebar"]');
+    if (!sb || sb.getAttribute('data-collapsed') === 'true' || sb.getAttribute('aria-expanded') === 'false') return;
+    var b = sb.querySelector('[data-testid="stSidebarCollapseButton"] button') || sb.querySelector('[data-testid="stSidebarHeader"] button');
+    if (b) b.click();
+  }
+  document.addEventListener('click', function(e){
+    var t = e.target;
+    if (t && t.closest && t.closest('[data-testid="stSidebar"] [data-testid="stRadioOption"]')) setTimeout(tutup, 220);
+  }, true);
+})();
+</script>"""
+    return types.SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('__')})
+
+
+tema = _modul_tema()
+
+
+# ==========================================================================
+# MODUL: impor  (dahulu berkas impor.py, kini digabung ke app.py; dipakai sebagai `impor.nama_fungsi`)
+# ==========================================================================
+def _modul_impor():
+    """Import data Nasabah dan saldo awal (Excel atau CSV).
+
+Modul ini murni: membaca berkas, memeriksa setiap baris, dan menghasilkan hasil periksa. Ia TIDAK menulis
+ke database. Penyimpanan dilakukan oleh app.py hanya setelah Pengurus melihat pratinjau dan menekan konfirmasi.
+
+Kolom wajib: nama, nomor_whatsapp, saldo_awal. Kolom opsional: pin (6 angka), email (tidak dipakai untuk masuk).
+Nomor Nasabah dibuat otomatis oleh aplikasi. Nasabah masuk dengan Nama Lengkap + Nomor WhatsApp + PIN.
+"""
+    import csv
+    import io
+    import re
+
+    WAJIB = ["nama", "nomor_whatsapp", "saldo_awal"]
+    OPSIONAL = ["pin", "email"]
+    KOLOM = WAJIB + OPSIONAL
+    ALIAS = {"nomor_whatsapp": {"nomor_whatsapp", "nomor_wa", "no_whatsapp", "no_wa", "whatsapp", "wa", "no_hp", "nomor_hp"},
+             "saldo_awal": {"saldo_awal", "saldo", "saldo_pembuka"},
+             "nama": {"nama", "nama_nasabah", "nama_lengkap"}, "email": {"email", "e_mail", "surel"}, "pin": {"pin", "pin_awal"}}
+    MAKS_BYTE = 2 * 1024 * 1024
+    MAKS_BARIS = 2000
+    MAKS_SALDO = 1_000_000_000
+    _RE_EMAIL = re.compile(r"^[A-Za-z0-9._%+\-']+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}$")
+    _RE_THOUSAND = re.compile(r"^\d{1,3}(\.\d{3})+(,\d+)?$")
+    _RE_PLAIN = re.compile(r"^\d+([.,]\d+)?$")
+    _RE_KONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+    class ImporError(Exception):
+        """Berkas tidak dapat dibaca; pesan aman ditampilkan ke Pengurus."""
+
+
+    def _kunci(h):
+        k = re.sub(r"[^a-z0-9]+", "_", str(h or "").strip().lower()).strip("_")
+        for baku, alias in ALIAS.items():
+            if k in alias:
+                return baku
+        return k
+
+
+    def _teks(v):
+        if v is None:
+            return ""
+        if isinstance(v, float) and v.is_integer():
+            v = int(v)
+        return str(v).strip()
+
+
+    def baca_berkas(nama_berkas, isi):
+        """-> daftar kamus {'baris': nomor baris di berkas, 'nama','email','nomor_whatsapp','saldo_awal': teks mentah}."""
+        if not isi:
+            raise ImporError("Berkas kosong.")
+        if len(isi) > MAKS_BYTE:
+            raise ImporError("Berkas terlalu besar (maksimal 2 MB).")
+        n = (nama_berkas or "").lower()
+        if n.endswith(".xlsx"):
+            tabel = _baca_xlsx(isi)
+        elif n.endswith(".csv") or n.endswith(".txt"):
+            tabel = _baca_csv(isi)
+        else:
+            raise ImporError("Format berkas tidak didukung. Gunakan .xlsx (Excel) atau .csv.")
+        if not tabel:
+            raise ImporError("Berkas tidak berisi data.")
+        kepala = [_kunci(h) for h in tabel[0]]
+        kurang = [k for k in WAJIB if k not in kepala]
+        if kurang:
+            raise ImporError("Kolom wajib belum ada: " + ", ".join(kurang) + ". Gunakan template yang disediakan.")
+        idx = {k: kepala.index(k) for k in KOLOM if k in kepala}
+        hasil = []
+        for no, baris in enumerate(tabel[1:], start=2):
+            sel = {k: (_teks(baris[idx[k]]) if k in idx and idx[k] < len(baris) else "") for k in KOLOM}
+            if not any(sel.values()):
+                continue  # baris kosong dilewati
+            hasil.append(dict(baris=no, **sel))
+        if not hasil:
+            raise ImporError("Berkas hanya berisi judul kolom, belum ada data Nasabah.")
+        if len(hasil) > MAKS_BARIS:
+            raise ImporError(f"Terlalu banyak baris ({len(hasil)}). Maksimal {MAKS_BARIS} baris per berkas; bagi menjadi beberapa berkas.")
+        return hasil
+
+
+    def _baca_xlsx(isi):
+        try:
+            from openpyxl import load_workbook
+            wb = load_workbook(io.BytesIO(isi), read_only=True, data_only=True)
+            ws = wb["Data"] if "Data" in wb.sheetnames else wb[wb.sheetnames[0]]
+            return [list(r) for r in ws.iter_rows(values_only=True)]
+        except ImporError:
+            raise
+        except Exception:
+            raise ImporError("Berkas Excel tidak dapat dibaca. Pastikan berkas .xlsx tidak rusak dan tidak diberi kata sandi.")
+
+
+    def _baca_csv(isi):
+        for enc in ("utf-8-sig", "cp1252"):
+            try:
+                teks = isi.decode(enc)
+                break
+            except UnicodeDecodeError:
+                teks = None
+        if teks is None:
+            raise ImporError("Teks berkas tidak dapat dibaca. Simpan sebagai CSV UTF-8.")
+        baris1 = teks.splitlines()[0] if teks.strip() else ""
+        delim = ";" if baris1.count(";") > baris1.count(",") else ","
+        try:
+            return [r for r in csv.reader(io.StringIO(teks), delimiter=delim)]
+        except csv.Error:
+            raise ImporError("Berkas CSV tidak dapat dibaca.")
+
+
+    def baca_saldo(teks):
+        """-> (bilangan bulat rupiah, pesan kesalahan). Menerima 150000, 150.000, Rp150.000, 150000,00; menolak negatif dan pecahan."""
+        t = _teks(teks).replace("Rp", "").replace("rp", "").replace(" ", "").replace(" ", "")
+        if t == "":
+            return None, "Saldo awal belum diisi (isi 0 jika tidak ada saldo)."
+        if t.startswith("-"):
+            return None, "Saldo awal tidak boleh negatif."
+        if _RE_THOUSAND.match(t):
+            ang = t.replace(".", "").replace(",", ".")
+        elif _RE_PLAIN.match(t):
+            ang = t.replace(",", ".")
+        else:
+            return None, "Saldo awal harus berupa angka, misalnya 150000 atau 150.000."
+        try:
+            v = float(ang)
+        except ValueError:
+            return None, "Saldo awal harus berupa angka."
+        if abs(v - round(v)) > 1e-9:
+            return None, "Saldo awal harus bilangan bulat Rupiah (tanpa sen)."
+        v = int(round(v))
+        if v > MAKS_SALDO:
+            return None, f"Saldo awal terlalu besar (maksimal Rp{MAKS_SALDO:,}). Periksa kemungkinan salah ketik.".replace(",", ".")
+        return v, ""
+
+
+    def periksa(baris, pengguna, email_pembuka):
+        """Periksa setiap baris tanpa mengubah data apa pun.
+
+    baris          hasil baca_berkas
+    pengguna       daftar akun yang sudah ada (kamus dengan 'email' (kunci internal), 'nama', 'hp', 'peran')
+    email_pembuka  himpunan kunci akun yang sudah punya saldo awal
+
+    Akun dianggap sama bila jenis akun Nasabah, nama (tanpa membedakan huruf besar/kecil), dan nomor WhatsApp sama.
+    status: 'baru' (akan dibuat), 'ada' (akun sudah terdaftar), 'salah' (ada kesalahan, tidak diproses)
+    Hasil memuat 'pin' (teks, bila diisi di berkas) hanya untuk diteruskan ke penyimpanan; jangan ditampilkan.
+    """
+        terlihat = {}
+        hasil = []
+        for b in baris:
+            cat, salah = [], []
+            nama = akun.rapikan_nama(_RE_KONTROL.sub("", b["nama"]))
+            if not nama:
+                salah.append("Nama kosong.")
+            elif len(nama) > 100:
+                salah.append("Nama terlalu panjang (maksimal 100 huruf).")
+            hp, hp_salah = ("", "") if not b["nomor_whatsapp"].strip() else akun.validasi_wa(b["nomor_whatsapp"])  # WhatsApp opsional: Nasabah boleh hanya bernama
+            if hp_salah:
+                salah.append(hp_salah)
+            kunci = (akun.norm_nama(nama), hp)
+            if nama:
+                if kunci in terlihat:
+                    salah.append(f"Nama (dan nomor WhatsApp) sama dengan baris {terlihat[kunci]} di berkas ini.")
+                else:
+                    terlihat[kunci] = b["baris"]
+            surel, surel_salah = akun.validasi_surel(b.get("email", ""))
+            if surel_salah:
+                salah.append(surel_salah)
+            pin = (b.get("pin") or "").strip()
+            if pin:
+                ok_pin, pin_salah = akun.validasi_pin(pin)
+                if not ok_pin:
+                    salah.append("PIN pada berkas: " + pin_salah)
+            saldo, s_salah = (0, "") if not _teks(b["saldo_awal"]).strip() else baca_saldo(b["saldo_awal"])  # saldo awal opsional: kosong berarti tanpa saldo awal
+            if s_salah:
+                salah.append(s_salah)
+            status, ada_kunci = ("salah" if salah else "baru"), ""
+            if not salah and nama:
+                ada = akun.cari_nasabah(pengguna, nama, hp)
+                if ada:
+                    status, ada_kunci = "ada", ada[0]["email"]
+                    if ada_kunci in email_pembuka:
+                        cat.append("Sudah punya saldo awal; saldo awal tidak diubah.")
+                    else:
+                        cat.append("Akun sudah terdaftar. Saldo awal baru dicatat hanya jika Anda mengaktifkan pembaruan akun lama.")
+            hasil.append(dict(baris=b["baris"], nama=nama, hp=hp, surel=surel, pin=pin if not salah else "", saldo=saldo if saldo is not None else 0,
+                              status=status, catatan=" ".join(salah + cat), salah=bool(salah), kunci_ada=ada_kunci))
+        return hasil
+
+
+    def ringkas(hasil):
+        r = dict(total=len(hasil), baru=0, ada=0, salah=0, saldo_baru=0)
+        for h in hasil:
+            r[h["status"]] += 1
+            if h["status"] == "baru":
+                r["saldo_baru"] += h["saldo"]
+        return r
+
+
+    def template_csv():
+        return (";".join(KOLOM) + "\r\n").encode("utf-8-sig")
+
+
+    def template_xlsx():
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill, Alignment
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Data"
+        ws.append(KOLOM)
+        for c in ws[1]:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor="14543B")
+            c.alignment = Alignment(horizontal="center")
+        for kol, lebar in zip("ABCDE", (30, 20, 16, 12, 34)):
+            ws.column_dimensions[kol].width = lebar
+        for r in range(2, 502):  # nomor, PIN sebagai teks agar angka 0 di depan tidak hilang; saldo sebagai angka
+            ws.cell(row=r, column=2).number_format = "@"
+            ws.cell(row=r, column=3).number_format = "#,##0"
+            ws.cell(row=r, column=4).number_format = "@"
+        ws.freeze_panes = "A2"
+        p = wb.create_sheet("Petunjuk")
+        for baris in [
+            ["Petunjuk pengisian (lembar ini tidak ikut diimpor)"],
+            [""],
+            ["Isi data pada lembar 'Data', mulai dari baris ke-2. Jangan mengubah judul kolom."],
+            ["nama", "Nama lengkap Nasabah. Wajib. Nasabah masuk dengan nama ini (huruf besar/kecil tidak berpengaruh)."],
+            ["nomor_whatsapp", "Nomor seluler Indonesia, misalnya 0812xxxxxxxx atau +62 812xxxxxxxx. Wajib: dipakai untuk masuk."],
+            ["saldo_awal", "Saldo tabungan dalam Rupiah, angka bulat (150000 atau 150.000). Isi 0 jika tidak ada saldo."],
+            ["pin", "Opsional. PIN 6 angka. Jika dikosongkan, aplikasi membuat PIN acak yang bisa diunduh sekali setelah import."],
+            ["email", "Opsional. Tidak dipakai untuk masuk."],
+            [""],
+            ["Nomor ID Nasabah (NSB-0001, dst.) dibuat otomatis oleh aplikasi."],
+            ["Saldo awal dicatat sebagai saldo pembuka, bukan sebagai setoran sampah."]]:
+            p.append(baris)
+        p["A1"].font = Font(bold=True, size=13)
+        p.column_dimensions["A"].width = 22
+        p.column_dimensions["B"].width = 90
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+
+    def aman_csv(df):
+        """Netralkan sel teks yang diawali = + - @ agar tidak dijalankan sebagai rumus saat CSV dibuka di Excel."""
+        d = df.copy()
+        for c in d.columns:
+            if d[c].dtype == object or str(d[c].dtype).startswith("str"):
+                d[c] = d[c].map(lambda v: "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v)
+        return d
+    return types.SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('__')})
+
+
+impor = _modul_impor()
+
+
+# ==========================================================================
+# MODUL: penjaga  (dahulu berkas penjaga.py, kini digabung ke app.py; dipakai sebagai `penjaga.nama_fungsi`)
+# ==========================================================================
+def _modul_penjaga():
+    """Penjaga baca-saja untuk tampilan Pemantau.
+
+Saat sesi Pemantau melihat dashboard Pengurus/Nasabah/Pengepul, session_state["_baca_saja"] bernilai True.
+Selama itu, tombol aksi, tombol kirim formulir, editor tabel, dan unggah berkas dinonaktifkan. Pengecualian:
+tombol 'Lihat rincian' pada kartu dashboard dan tombol kembali, yang hanya membuka atau menutup rincian.
+
+Pembacaan nilai bendera memakai st.session_state milik sesi yang sedang berjalan, jadi sesi pengguna lain tidak terpengaruh.
+Pemasangan dilakukan sekali per proses (aman dipanggil berulang).
+Ini lapisan kedua. Lapisan pertama: tampilan Pemantau selalu memakai SALINAN data, yang tidak pernah disimpan ke database.
+"""
+    import functools
+    import types
+
+    import streamlit as st
+    from streamlit.delta_generator import DeltaGenerator
+
+    NAMA_WIDGET = ("button", "form_submit_button", "data_editor", "file_uploader")
+    BOLEH_AWALAN = ("kcb_", "detail_kembali")
+
+
+    def _bungkus(asli):
+        @functools.wraps(asli)
+        def pembungkus(self, *a, **k):
+            if st.session_state.get("_baca_saja") and not str(k.get("key") or "").startswith(BOLEH_AWALAN):
+                k["disabled"] = True
+            return asli(self, *a, **k)
+        pembungkus._ecoledger_asli = asli
+        return pembungkus
+
+
+    def pasang():
+        if getattr(DeltaGenerator, "_ecoledger_penjaga", False):
+            return
+        for nama in NAMA_WIDGET:
+            baru = _bungkus(getattr(DeltaGenerator, nama))
+            setattr(DeltaGenerator, nama, baru)
+            if hasattr(st, nama) and hasattr(st, "_main"):
+                setattr(st, nama, types.MethodType(baru, st._main))
+        DeltaGenerator._ecoledger_penjaga = True
+    return types.SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('__')})
+
+
+penjaga = _modul_penjaga()
+
+
+# ==========================================================================
+# MODUL: pembersihan  (dahulu berkas pembersihan.py, kini digabung ke app.py; dipakai sebagai `pembersihan.nama_fungsi`)
+# ==========================================================================
+def _modul_pembersihan():
+    """Logika pembersihan data percobaan, dipakai bersama oleh aplikasi (menu Pengaturan) dan tools/bersihkan_data_percobaan.py.
+
+Murni (tanpa Streamlit/database): menerima kamus data `db` dan mengubahnya di tempat. Pembuatan cadangan SEBELUM memanggil
+fungsi ini adalah tanggung jawab pemanggil.
+
+Yang dikosongkan : setoran, penarikan, pengajuan penarikan, penjualan, pengeluaran, notifikasi, saldo awal (pembuka),
+                   sisa data contoh bertanda demo, dan (opsional) akun Nasabah/Pengepul, riwayat harga, riwayat aktivitas/login/error.
+Yang TIDAK disentuh: struktur data (semua kunci tetap ada), akun Pengurus, jenis sampah dan harga saat ini, pengaturan (nomor WhatsApp
+                   pengurus), penghitung ID (seq), pengumuman, riwayat versi. Akun Pemantau tidak ada di data (ada di Secrets).
+"""
+
+    KATA_PERCOBAAN = ("demo", "contoh", "test", "tes.", "coba", "dummy", "percobaan")
+    KUNCI_OPERASIONAL = ("dep", "wd", "wr", "sales", "exp", "pembuka")
+
+
+    def diduga_percobaan(u):
+        s = (u.get("email", "") + " " + (u.get("surel") or "") + " " + u.get("nama", "")).lower()
+        return bool(u.get("demo")) or any(k in s for k in KATA_PERCOBAAN)
+
+
+    def ringkasan(db):
+        us = db.get("users", [])
+        return dict(setoran=len(db.get("dep", [])), penarikan=len(db.get("wd", [])), pengajuan=len(db.get("wr", [])), penjualan=len(db.get("sales", [])),
+                    pengeluaran=len(db.get("exp", [])), nasabah=sum(u["peran"] == "Nasabah" for u in us), pengepul=sum(u["peran"] == "Pengepul" for u in us),
+                    pengurus=sum(u["peran"] == "Pengurus" for u in us), saldo_awal=len(db.get("pembuka", [])), notifikasi=len(db.get("notif", [])),
+                    harga=len(db.get("hist", [])), aktivitas=len(db.get("audit", [])))
+
+
+    def bersihkan(db, hapus_akun=(), kosongkan_harga=False, kosongkan_log=False, ulang_nomor=True):
+        """Ubah `db` di tempat. hapus_akun = kunci akun (kolom 'email') Nasabah/Pengepul yang dihapus; akun Pengurus tidak pernah dihapus."""
+        for k in KUNCI_OPERASIONAL:
+            db[k] = []
+        db["notif"], db["notif_state"] = [], None  # keadaan diamati ulang dari data bersih, tanpa membanjiri notifikasi
+        ems = set(hapus_akun)
+        db["users"] = [u for u in db["users"] if not (u["email"] in ems and u["peran"] != "Pengurus") and not u.get("demo")]
+        if kosongkan_harga:
+            db["hist"] = []
+        if kosongkan_log:
+            db["audit"], db["login_log"], db["error_log"] = [], [], []
+        db["demo_loaded"] = False
+        if ulang_nomor and not any(u["peran"] == "Nasabah" for u in db["users"]):
+            db["nomor_seq"] = 0
+        return db
+    return types.SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('__')})
+
+
+pembersihan = _modul_pembersihan()
+
+
+# ==========================================================================
+# MODUL: panduan  (dahulu berkas panduan.py, kini digabung ke app.py; dipakai sebagai `panduan.nama_fungsi`)
+# ==========================================================================
+def _modul_panduan():
+    """Isi Panduan Penggunaan EcoLedger Darling.
+
+Satu sumber isi dipakai di dua tempat:
+  1. menu "Panduan Penggunaan" (lengkap, per peran), dan
+  2. ikon tanda tanya (?) "Panduan Halaman Ini" (hanya halaman yang sedang dibuka).
+
+Nama menu, tombol, dan status di sini mengikuti tulisan yang tampil di aplikasi.
+Panduan Pengepul sengaja tidak menyebut harga beli dari nasabah, saldo nasabah,
+ataupun kas Pengurus, karena Pengepul tidak punya akses ke informasi tersebut.
+"""
+
+
+    def G(fungsi, siapa, siapkan, elemen, langkah, setelah, berhasil, kendala, catatan=""):
+        return dict(fungsi=fungsi, siapa=siapa, siapkan=siapkan, elemen=elemen, langkah=langkah,
+                    setelah=setelah, berhasil=berhasil, kendala=kendala, catatan=catatan)
+
+
+    # =====================================================================
+    # PANDUAN PENGURUS
+    # =====================================================================
+    PENGURUS = {
+        "Notifikasi": G(
+            "Menerima pemberitahuan aktivitas yang perlu diketahui Pengurus: pengajuan penarikan saldo dari nasabah, setoran yang disetujui nasabah, dan penjualan ke pengepul.",
+            "Pengurus. Setiap Pengurus mendapat notifikasinya sendiri-sendiri.",
+            ["Tidak ada yang perlu disiapkan. Notifikasi dibuat otomatis saat aktivitasnya berhasil tersimpan."],
+            [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping menampilkan angka jumlah notifikasi yang belum dibaca, misalnya Notifikasi (2). Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
+             ("Pilihan Belum dibaca / Semua riwayat", "Belum dibaca hanya menampilkan yang baru. Semua riwayat menampilkan juga yang sudah dibaca, jadi aktivitas sebelumnya tetap bisa dilihat."),
+             ("Tandai Semua Dibaca", "Menandai seluruh notifikasi Anda sebagai sudah dibaca sekaligus."),
+             ("Kartu notifikasi", "Berisi ikon, judul, label tingkat kepentingan (Perlu tindakan, Informasi, atau Selesai), label Baru jika belum dibaca, ringkasan aktivitas, serta waktu kejadian. Yang terbaru ada paling atas."),
+             ("Buka halaman", "Membuka halaman yang berkaitan dengan aktivitas itu dan sekaligus menandai notifikasi sebagai dibaca."),
+             ("Tandai dibaca", "Menandai satu notifikasi sebagai dibaca tanpa membuka halamannya."),
+             ("Tampilkan lebih banyak", "Muncul jika notifikasi lebih dari 20, untuk memuat yang lebih lama.")],
+            ["Lihat angka di menu Notifikasi (di bawah Beranda, pada panel menu). Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
+            ["Notifikasi berubah menjadi sudah dibaca dan angka pada menu berkurang.", "Notifikasi tetap tersimpan sehingga tidak hilang saat halaman dimuat ulang atau Anda berpindah halaman.", "Jumlah angka diperiksa otomatis setiap 15 detik, jadi notifikasi dari aktivitas pengguna lain akan muncul sendiri tanpa perlu muat ulang."],
+            ["Angka pada menu berkurang dan label Baru hilang dari kartu."],
+            [("Tidak ada notifikasi padahal ada aktivitas", "Notifikasi hanya dibuat setelah aktivitasnya berhasil tersimpan. Pastikan prosesnya sudah selesai dan tidak muncul pesan kesalahan."),
+             ("Tombol Buka halaman tidak ada", "Halaman tujuannya tidak tersedia untuk akun Anda. Cukup tandai dibaca."),
+             ("Notifikasi tentang setoran yang Anda input sendiri tidak muncul", "Memang tidak dibuat, karena Anda sudah mengetahuinya. Yang diberi tahu adalah nasabah yang bersangkutan.")],
+            "Jenis notifikasi Pengurus: Pengajuan penarikan saldo (Perlu tindakan, menuju Penarikan Saldo); Setoran disetujui nasabah (Selesai, menuju Kelola Setoran); Penjualan ke pengepul tercatat atau dibatalkan (menuju Penjualan Pengepul). Nasabah belum memiliki tombol menolak setoran di aplikasi, jadi hanya persetujuan yang diberitahukan."),
+
+        "Beranda": G(
+            "Menampilkan ringkasan kas dan aktivitas Bank Sampah untuk bulan berjalan. Halaman ini diberi judul Ringkasan Dashboard.",
+            "Pengurus.",
+            ["Tidak ada yang perlu disiapkan. Angka muncul otomatis setelah ada setoran yang disetujui, penjualan ke pengepul, atau pengeluaran."],
+            [("Pengajuan penarikan saldo (kotak kuning)", "Muncul hanya jika ada pengajuan dari nasabah. Berisi nama, nominal, waktu pengajuan, saldo, dan status. Diperbarui sendiri setiap 15 detik. Tombol Buka pengajuan penarikan membawa Anda ke menu Penarikan Saldo."),
+             ("Net Kas Bulan Ini", "Penjualan ke pengepul dikurangi pembelian dari nasabah (Tabungan dan Tunai), dana sedekah, dan pengeluaran operasional, khusus bulan ini. Dana sedekah dikurangkan karena itu dana titipan untuk masjid, bukan keuntungan. Bisa negatif jika belum ada penjualan."),
+             ("Pembelian dari Nasabah", "Total nilai setoran Tabungan dan Tunai yang sudah disetujui bulan ini. Setoran Sedekah tidak dihitung di sini."),
+             ("Metode Transaksi Bulan Ini", "Tiga kartu: Pembelian Tabungan, Pembelian Tunai, dan Saldo Tabungan Nasabah (total saldo seluruh Nasabah aktif)."),
+             ("Dana Sedekah untuk Masjid", "Tiga kartu terpisah dari kas operasional: Nilai Sampah Disedekahkan bulan ini, Belum Disalurkan (semua waktu), dan Sudah Disalurkan bulan ini. Hanya tampil untuk Pengurus yang berhak mengelola keuangan."),
+             ("Klik kartu", "Setiap kartu bisa diklik untuk melihat transaksi yang membentuk angkanya, dengan pilihan periode Hari ini, Minggu ini, Bulan ini, Bulan lalu, Tahun ini, 30 hari terakhir, Semua, atau Pilih tanggal."),
+             ("Penjualan ke Pengepul", "Total penjualan yang masih berstatus Aktif bulan ini."),
+             ("Pengeluaran Operasional", "Total biaya yang dicatat bulan ini."),
+             ("Keterangan Bulan lalu", "Perbandingan dengan bulan lalu. Hanya tampil jika bulan lalu ada data."),
+             ("Operasional", "Tiga kotak: jumlah setoran bulan ini, jumlah setoran Menunggu persetujuan (ada label perlu tindakan bila tidak nol), dan jumlah nasabah terdaftar."),
+             ("Analitik Setoran", "Pilih periode Bulan ini, 30 hari, atau Semua. Grafik kiri: berat setoran per hari. Grafik kanan: komposisi berat per jenis sampah. Barang berasatuan pcs tidak ikut grafik berat."),
+             ("Aktivitas Terbaru", "Enam kegiatan terakhir (setoran, penarikan, penjualan, pengeluaran) beserta nilai dan statusnya."),
+             ("Menunggu Persetujuan", "Setoran yang belum disetujui nasabah. Tombol Kelola setoran membuka menu Kelola Setoran.")],
+            ["Buka Beranda setiap kali mulai bertugas.",
+             "Lihat kotak kuning di atas. Jika ada pengajuan penarikan, klik Buka pengajuan penarikan.",
+             "Baca empat kartu kas untuk mengetahui kondisi bulan ini.",
+             "Periksa kotak Menunggu persetujuan. Jika ada, klik Kelola setoran dan ingatkan nasabah untuk menyetujui.",
+             "Pilih periode pada Analitik Setoran untuk melihat grafik yang Anda perlukan."],
+            ["Memilih periode grafik langsung memperbarui kedua grafik.", "Tombol pada halaman ini hanya berpindah halaman; tidak ada data yang diubah."],
+            ["Angka kartu sama dengan hasil menu Laporan untuk periode yang sama.", "Grafik tampil dengan judul Berat setoran per hari dan Komposisi per jenis."],
+            [("Grafik kosong dengan tulisan Belum ada transaksi pada periode ini", "Belum ada setoran yang disetujui pada periode itu. Coba pilih Semua."),
+             ("Net Kas bernilai negatif", "Pembelian dan pengeluaran bulan ini lebih besar dari penjualan. Ini wajar jika stok belum dijual ke pengepul."),
+             ("Angka belum berubah setelah transaksi baru", "Muat ulang halaman atau pindah menu lalu kembali ke Beranda.")]),
+
+        "Input Setoran": G(
+            "Mencatat sampah yang baru ditimbang dari seorang nasabah. Nilai setoran dihitung otomatis dari jenis, berat, dan harga.",
+            "Pengurus.",
+            ["Nasabah sudah punya akun Nasabah yang aktif (dibuat di menu Data Pengguna).",
+             "Jenis sampah dan harga sudah benar di menu Jenis Sampah & Harga.",
+             "Sampah sudah ditimbang dan beratnya dicatat."],
+            [("Nasabah yang dilayani", "Pilih nasabah pemilik setoran. Setiap nama diikuti Nomor Nasabah (mis. NSB-0002) agar nasabah bernama sama tidak tertukar."),
+             ("Metode transaksi", "Tabungan: nilai masuk ke saldo tabungan nasabah setelah disetujui. Tunai: nilai dibayar langsung ke nasabah dan tidak menambah saldo. Sedekah: nilai dicatat sebagai dana sedekah untuk masjid; nasabah tidak menerima uang dan saldo tidak bertambah. Ketiganya menambah stok sampah."),
+             ("Pembayaran tunai", "Hanya muncul untuk metode Tunai dengan persetujuan di lokasi. Centang bahwa uang sudah diserahkan lalu pilih tanggal pembayaran. Bila belum dibayar, biarkan kosong dan catat nanti di Kelola Setoran."),
+             ("Baris Rincian sampah", "Setiap baris berisi Jenis (pilih dari daftar), Jumlah (kg atau pcs, boleh desimal), keterangan harga dan subtotal otomatis, dan tombol Hapus."),
+             ("Tambah Item", "Menambah satu baris rincian jenis sampah lagi."),
+             ("Jenis baru", "Membuka kotak kecil untuk menambah jenis yang belum ada: isi Nama jenis sampah, pilih Satuan, isi Harga beli dari nasabah, lalu Simpan atau Batal."),
+             ("Total setoran", "Jumlah semua subtotal, dihitung otomatis."),
+             ("Persetujuan nasabah", "Nasabah setuju di lokasi: nasabah menyetujui di depan Anda, wajib mencentang kotak Rincian sudah ditunjukkan dan nasabah menyatakan setuju. Nasabah setuju lewat akunnya: nasabah menyetujui nanti dari akunnya sendiri."),
+             ("Simpan & Setujui / Simpan & Kirim ke Nasabah", "Tombol simpan. Namanya mengikuti cara persetujuan yang dipilih.")],
+            ["Buka menu Input Setoran.",
+             "Pilih nama nasabah pada Nasabah yang dilayani.",
+             "Pilih Metode transaksi: Tabungan, Tunai, atau Sedekah. Satu nasabah boleh memakai metode berbeda pada kesempatan berbeda.",
+             "Pada baris pertama, pilih Jenis lalu isi Jumlah sesuai timbangan.",
+             "Klik Tambah Item untuk jenis berikutnya. Ulangi sampai semua sampah tercatat. Gunakan Hapus untuk membuang baris yang salah.",
+             "Periksa angka Total setoran bersama nasabah.",
+             "Pilih cara persetujuan. Jika di lokasi, tunjukkan rincian lalu centang pernyataan setuju.",
+             "Klik Simpan & Setujui atau Simpan & Kirim ke Nasabah."],
+            ["Setuju di lokasi: setoran langsung berstatus Disetujui. Stok bertambah, dan saldo nasabah bertambah hanya jika metodenya Tabungan. Metode Sedekah langsung tercatat sebagai dana menunggu penyaluran.",
+             "Setuju lewat akun: setoran berstatus Menunggu. Saldo dan stok belum bertambah sampai nasabah menyetujui.",
+             "Muncul ringkasan transaksi. Klik Selesaikan & Input Nasabah Berikutnya untuk mulai setoran baru."],
+            ["Muncul pesan hijau Transaksi # tersimpan, lengkap dengan nama, total, metode, dan status.", "Transaksi terlihat di menu Kelola Setoran."],
+            [("Tombol simpan abu-abu dan tidak bisa diklik", "Pastikan ada minimal satu baris berjumlah lebih dari nol, tidak ada jenis yang dipilih dua kali, dan (untuk setuju di lokasi) kotak pernyataan sudah dicentang."),
+             ("Peringatan jenis sampah dipilih dua kali", "Gabungkan jumlahnya menjadi satu baris, lalu Hapus baris yang lain."),
+             ("Tulisan Belum ada nasabah", "Buat akun Nasabah dulu di menu Data Pengguna."),
+             ("Jenis sampah tidak ada di daftar", "Klik Jenis baru, atau aktifkan kembali jenis yang nonaktif di menu Jenis Sampah & Harga."),
+             ("Sudah terlanjur salah input", "Buka Kelola Setoran lalu Edit atau Batalkan transaksi itu.")],
+            "Jenis sampah yang dinonaktifkan tidak muncul di daftar pilihan."),
+
+        "Kelola Setoran": G(
+            "Memeriksa seluruh setoran, mengubah rinciannya, atau membatalkannya.",
+            "Pengurus.",
+            ["Setoran sudah pernah diinput di menu Input Setoran."],
+            [("Status dan Metode (filter)", "Pilih status (Semua, Menunggu, Disetujui, Dibatalkan) dan metode (Semua, Tabungan, Tunai, Sedekah) untuk menyaring daftar."),
+             ("Catat sudah dibayar / Batalkan catatan pembayaran", "Pada setoran Tunai yang disetujui: pilih tanggal lalu klik Catat sudah dibayar. Nominalnya otomatis sama dengan total setoran. Salah catat? Batalkan catatan pembayaran, status kembali Belum dibayar."),
+             ("Baris setoran (dapat dibuka)", "Judulnya berisi tanggal, nama nasabah, total, metode, dan status. Setelah dibuka tampil label status, nomor versi, tabel rincian, dan catatan riwayat berisi waktu kejadian."),
+             ("Edit", "Membuka formulir rincian untuk mengubah jenis dan jumlah. Ada pada setoran yang belum dibatalkan dan belum terjual."),
+             ("Batalkan", "Membatalkan setoran. Ada pada setoran yang belum dibatalkan dan belum terjual."),
+             ("Simpan perubahan / Batal (saat Edit)", "Simpan perubahan menerapkan hasil edit. Batal kembali ke daftar tanpa perubahan.")],
+            ["Buka menu Kelola Setoran.",
+             "Pilih Status jika ingin menyaring, misalnya Menunggu.",
+             "Klik baris setoran yang ingin diperiksa.",
+             "Untuk mengubah: klik Edit, ubah jenis atau jumlah, periksa Total baru, lalu klik Simpan perubahan.",
+             "Untuk membatalkan: klik Batalkan."],
+            ["Setelah Simpan perubahan, status kembali menjadi Menunggu dan nomor versi naik satu. Nasabah harus menyetujui ulang lewat akunnya, dan selama itu saldo serta stok dari setoran tersebut tidak dihitung.",
+             "Setelah Batalkan, status menjadi Dibatalkan. Setoran tidak lagi dihitung pada saldo, stok, maupun kas."],
+            ["Status dan versi pada baris setoran ikut berubah.", "Catatan riwayat bertambah satu entri dengan nama Anda."],
+            [("Tidak ada tombol Edit dan Batalkan, hanya tulisan Sudah masuk penjualan", "Setoran itu sudah dihitung dalam penjualan ke pengepul. Batalkan penjualannya dulu di menu Penjualan Pengepul."),
+             ("Tombol Simpan perubahan abu-abu", "Pastikan ada baris berjumlah lebih dari nol dan tidak ada jenis ganda."),
+             ("Daftar kosong dengan tulisan Belum ada setoran", "Belum ada setoran, atau tidak ada yang cocok dengan filter Status.")],
+            "Mengedit setoran yang sudah Disetujui akan mengurangi saldo dan stok sementara sampai nasabah menyetujui ulang. Metode juga bisa dikoreksi saat Edit. Setoran Tunai yang sudah tercatat dibayar, atau Sedekah yang sudah tercatat disalurkan, tidak bisa diedit atau dibatalkan sebelum catatan pembayaran/penyalurannya dibatalkan dulu, supaya tidak ada pencatatan ganda."),
+
+        "Nasabah": G(
+            "Melihat daftar nasabah beserta saldonya dan riwayat transaksi tiap nasabah.",
+            "Pengurus. Halaman ini hanya untuk melihat, tidak ada data yang diubah.",
+            ["Sudah ada akun Nasabah aktif di menu Data Pengguna."],
+            [("Tabel daftar nasabah", "Kolom Nomor ID, Nama, Nomor WhatsApp, dan Saldo."),
+             ("Cari nasabah", "Ketik sebagian nama atau Nomor Nasabah untuk menyaring daftar."),
+             ("Lihat riwayat", "Pilih seorang nasabah (nama dan Nomor Nasabah) untuk melihat rinciannya."),
+             ("Kartu Saldo", "Saldo tabungan nasabah yang dipilih."),
+             ("Tabel riwayat", "Gabungan setoran (semua status) dan penarikan nasabah itu, dengan kolom Tanggal, Jenis, Rp, dan Status.")],
+            ["Buka menu Nasabah.", "Baca tabel daftar untuk melihat saldo semua nasabah.", "Pilih nama pada Lihat riwayat.", "Baca kartu saldo dan tabel riwayat di bawahnya."],
+            ["Tidak ada perubahan data; halaman hanya menampilkan informasi."],
+            ["Kartu saldo dan tabel riwayat berganti mengikuti nasabah yang dipilih."],
+            [("Tulisan Belum ada nasabah", "Daftarkan nasabah di menu Data Pengguna."),
+             ("Saldo tidak bertambah setelah setoran", "Saldo hanya bertambah dari setoran Tabungan yang sudah Disetujui. Setoran Tunai dan Sedekah tidak menambah saldo.")]),
+
+        "Penarikan Saldo": G(
+            "Memproses pengajuan penarikan saldo dari nasabah, dan mencatat penarikan yang dilakukan langsung di bank sampah.",
+            "Pengurus.",
+            ["Nasabah memiliki saldo.", "Untuk pengajuan: nasabah sudah mengajukan dari menu Saldo Saya di akunnya.", "Untuk menghubungi nasabah lewat WhatsApp: nomor WhatsApp nasabah sudah diisi (oleh Pengurus di Data Pengguna, atau oleh nasabah sendiri di Profil Saya)."],
+            [("Pengajuan dari nasabah", "Satu kartu untuk tiap pengajuan yang masih berjalan, berisi nama, nominal, status, waktu pengajuan, dan saldo nasabah saat ini."),
+             ("Setujui pengajuan", "Tampil pada status Menunggu Konfirmasi. Mengubah status menjadi Disetujui."),
+             ("Jadwal pengambilan dan Simpan jadwal", "Tampil setelah disetujui. Isi hari dan jam pengambilan, lalu simpan. Status menjadi Menunggu Pengambilan."),
+             ("Konfirmasi Pembayaran Selesai", "Klik hanya setelah uang benar-benar diserahkan ke nasabah. Saldo nasabah berkurang dan penarikan tercatat."),
+             ("Alasan jika ditolak dan Tolak pengajuan", "Isi alasan lalu klik Tolak pengajuan. Alasan akan dilihat nasabah."),
+             ("Hubungi nasabah via WhatsApp", "Membuka WhatsApp dengan pesan yang sudah terisi, memakai nomor WhatsApp nasabah terbaru dari profilnya. Hanya aktif jika nomor nasabah sudah diisi dan valid."),
+             ("Catat penarikan langsung", "Untuk nasabah yang mengambil uang di tempat tanpa mengajukan lewat aplikasi: pilih Nasabah, lihat kartu Saldo saat ini dan Saldo tersedia, isi Jumlah diambil (Rp), lalu klik Proses penarikan."),
+             ("Riwayat pengajuan dan Riwayat penarikan", "Dua tabel catatan lengkap. Riwayat penarikan menunjukkan sumbernya: Pengajuan atau Langsung.")],
+            ["Buka menu Penarikan Saldo (angka di sebelah nama menu menunjukkan jumlah pengajuan berjalan).",
+             "Pada kartu pengajuan berstatus Menunggu Konfirmasi, periksa nominal terhadap saldo, lalu klik Setujui pengajuan.",
+             "Isi Jadwal pengambilan, misalnya Sabtu 10.00 di bank sampah, lalu klik Simpan jadwal.",
+             "Saat nasabah datang dan uang sudah diserahkan, klik Konfirmasi Pembayaran Selesai.",
+             "Jika pengajuan tidak bisa dipenuhi, isi Alasan jika ditolak lalu klik Tolak pengajuan.",
+             "Untuk penarikan langsung: gulir ke Catat penarikan langsung, pilih nasabah, isi jumlah, klik Proses penarikan."],
+            ["Setujui pengajuan: status Disetujui, saldo belum berkurang.",
+             "Simpan jadwal: status Menunggu Pengambilan dan nasabah melihat jadwalnya.",
+             "Konfirmasi Pembayaran Selesai: status Selesai, saldo berkurang, dan penarikan masuk Riwayat penarikan.",
+             "Tolak pengajuan: status Ditolak dan saldo tidak berubah.",
+             "Proses penarikan: saldo langsung berkurang."],
+            ["Muncul pesan hijau, misalnya Pembayaran tercatat. Saldo nasabah sudah berkurang.", "Baris baru muncul pada tabel Riwayat penarikan."],
+            [("Pesan Isi jadwal pengambilan dulu", "Kolom jadwal masih kosong."),
+             ("Pesan Isi alasan penolakan", "Isi kolom Alasan jika ditolak sebelum menolak."),
+             ("Pesan Saldo nasabah tidak cukup lagi", "Saldo nasabah sudah berubah sejak pengajuan dibuat. Tolak pengajuan dengan alasan, atau minta pengajuan baru."),
+             ("Pesan Jumlah melebihi saldo tersedia", "Saldo tersedia sudah dikurangi pengajuan yang sedang berjalan. Kecilkan jumlah."),
+             ("Tombol WhatsApp tidak ada", "Isi nomor WhatsApp nasabah di menu Data Pengguna, atau minta nasabah mengisinya di Profil Saya.")],
+            "Konfirmasi Pembayaran Selesai tidak bisa dibatalkan dari aplikasi. Pastikan uang sudah diserahkan sebelum menekannya."),
+
+        "Penjualan Pengepul": G(
+            "Mencatat penjualan sampah kepada pengepul saat pengepul datang mengangkut, berdasarkan hasil timbangan pengepul.",
+            "Pengurus. Pengepul hanya dapat melihat catatannya di akun Pengepul, tidak dapat mencatat sendiri.",
+            ["Sudah ada akun Pengepul yang aktif (menu Data Pengguna).", "Ada stok sampah dari setoran yang sudah Disetujui.", "Hasil timbangan dan harga jual per satuan dari pengepul sudah diketahui."],
+            [("Pengepul yang datang", "Pilih nama pengepul."),
+             ("Tanggal penjualan", "Tanggal pengangkutan. Bawaannya hari ini."),
+             ("Tabel penjualan", "Kolom Jenis, Satuan, dan Perkiraan (stok menurut aplikasi) terkunci. Isi kolom Berat dari timbangan pengepul, dan kolom Harga dengan harga jual per satuan. Harga bawaan mengikuti penjualan terakhir untuk jenis itu."),
+             ("Total dibayar pengepul", "Jumlah Berat kali Harga untuk semua baris."),
+             ("Peringatan berat melebihi perkiraan", "Muncul jika timbangan lebih besar dari stok. Centang kotak lanjutkan bila memang benar."),
+             ("Saya konfirmasi seluruh stok ini sudah diangkut pengepul", "Kotak yang wajib dicentang."),
+             ("Simpan penjualan", "Menyimpan penjualan."),
+             ("Riwayat penjualan", "Daftar penjualan. Tiap penjualan bisa dibuka untuk melihat rincian dan memiliki tombol Batalkan penjualan (stok dikembalikan).")],
+            ["Buka menu Penjualan Pengepul.",
+             "Pilih Pengepul yang datang dan periksa Tanggal penjualan.",
+             "Isi kolom Berat dan Harga pada tabel untuk setiap jenis yang diangkut. Klik sel lalu ketik angkanya.",
+             "Periksa Total dibayar pengepul.",
+             "Jika muncul peringatan berat, pastikan timbangan benar lalu centang kotak lanjutkan.",
+             "Centang Saya konfirmasi seluruh stok ini sudah diangkut pengepul.",
+             "Klik Simpan penjualan."],
+            ["Penjualan tercatat dan seluruh stok yang ada dianggap sudah terangkut, sehingga stok kembali nol. Hal ini berlaku untuk semua jenis, termasuk yang Beratnya Anda isi nol.",
+             "Penjualan masuk ke Net Kas di Beranda dan muncul di akun Pengepul pada Riwayat Penjualan.",
+             "Jika dibatalkan, status menjadi Dibatalkan dan stok dikembalikan."],
+            ["Muncul pesan hijau Penjualan tercatat dan stok kembali nol.", "Penjualan baru muncul di bagian Riwayat penjualan."],
+            [("Tulisan Belum ada pengepul", "Buat akun Pengepul di menu Data Pengguna."),
+             ("Tulisan Belum ada stok yang disetujui untuk dijual", "Belum ada setoran Disetujui yang belum terjual. Periksa menu Kelola Setoran."),
+             ("Tombol Simpan penjualan abu-abu", "Pastikan kotak konfirmasi dicentang, total lebih dari nol, dan (bila ada peringatan) kotak lanjutkan dicentang."),
+             ("Salah mencatat penjualan", "Klik Batalkan penjualan pada Riwayat penjualan, lalu catat ulang.")],
+            "Perhatian: aplikasi saat ini menganggap seluruh stok terjual setiap kali penjualan disimpan. Jika pengepul hanya mengangkut sebagian, pertimbangkan dulu cara pencatatannya bersama pengelola aplikasi."),
+
+        "Pengeluaran Operasional": G(
+            "Mencatat biaya operasional seperti bensin dan perlengkapan. Biaya ini mengurangi Net Kas.",
+            "Pengurus.",
+            ["Tanggal, jenis biaya, dan jumlah uangnya sudah diketahui."],
+            [("Tanggal", "Tanggal biaya dikeluarkan."), ("Kategori", "Bensin, Transportasi, Perlengkapan, atau Lainnya."),
+             ("Deskripsi", "Keterangan singkat."), ("Jumlah (Rp)", "Nominal pengeluaran."),
+             ("Simpan pengeluaran", "Aktif setelah jumlah lebih dari nol."), ("Tabel riwayat", "Semua pengeluaran yang pernah dicatat.")],
+            ["Buka menu Pengeluaran Operasional.", "Pilih Tanggal dan Kategori.", "Isi Deskripsi.", "Isi Jumlah (Rp).", "Klik Simpan pengeluaran."],
+            ["Pengeluaran masuk ke tabel riwayat dan dihitung pada Pengeluaran Operasional serta Net Kas di Beranda."],
+            ["Baris baru muncul di tabel paling atas."],
+            [("Tombol Simpan pengeluaran abu-abu", "Isi Jumlah dengan angka lebih dari nol."),
+             ("Salah catat", "Saat ini catatan pengeluaran tidak bisa diedit atau dihapus dari aplikasi, jadi periksa dulu sebelum menyimpan.")]),
+
+        "Stok Sampah": G(
+            "Menampilkan perkiraan sampah yang sudah terkumpul tetapi belum dijual ke pengepul.",
+            "Pengurus. Halaman ini hanya untuk melihat.",
+            ["Ada setoran yang sudah Disetujui."],
+            [("Kartu per jenis sampah", "Nama jenis dan jumlahnya dalam kg atau pcs.")],
+            ["Buka menu Stok Sampah.", "Baca kartu stok tiap jenis."],
+            ["Tidak ada data yang berubah."],
+            ["Jumlah stok sama dengan total setoran Disetujui yang belum terjual."],
+            [("Tulisan Stok kosong", "Stok bertambah setelah nasabah menyetujui setoran. Setoran berstatus Menunggu atau Dibatalkan tidak dihitung."),
+             ("Stok tiba-tiba nol", "Biasanya karena penjualan ke pengepul baru saja disimpan. Lihat menu Penjualan Pengepul.")],
+            "Stok adalah perkiraan berdasarkan pencatatan. Berat akhir mengikuti timbangan saat pengangkutan."),
+
+        "Jenis Sampah & Harga": G(
+            "Mengatur jenis sampah yang diterima dan harga beli dari nasabah, serta melihat riwayat perubahan harga.",
+            "Pengurus.",
+            ["Harga terbaru dari bank sampah sudah diketahui."],
+            [("Baris tiap jenis", "Nama jenis, satuan (per kg atau per pcs), kolom harga yang bisa diubah, dan tombol Nonaktifkan atau Aktifkan. Tulisan terkunci muncul pada jenis yang sudah pernah dipakai pada setoran."),
+             ("Kolom harga", "Ketik harga baru lalu tekan Enter. Perubahan langsung tersimpan dan dicatat."),
+             ("Nonaktifkan / Aktifkan", "Jenis nonaktif tidak muncul di pilihan Input Setoran."),
+             ("Tambah jenis baru", "Isi Nama jenis, pilih Satuan, isi Harga beli (Rp), lalu klik Simpan jenis."),
+             ("Riwayat perubahan harga", "Tabel Waktu, Jenis, Lama, Baru, dan Oleh.")],
+            ["Buka menu Jenis Sampah & Harga.", "Ubah angka pada kolom harga jenis yang berubah, lalu tekan Enter.", "Untuk jenis yang sudah tidak diterima, klik Nonaktifkan.", "Untuk jenis baru, buka Tambah jenis baru lalu isi dan simpan."],
+            ["Harga baru hanya berlaku untuk setoran berikutnya. Setoran lama tetap memakai harga saat dibuat.", "Setiap perubahan harga masuk ke Riwayat perubahan harga."],
+            ["Perubahan tampil sebagai baris baru di Riwayat perubahan harga."],
+            [("Pesan Nama kosong atau sudah ada", "Isi nama jenis yang belum dipakai."),
+             ("Harga tidak berubah", "Pastikan menekan Enter atau berpindah dari kolom setelah mengetik.")]),
+
+        "Laporan": G(
+            "Menyusun rekap transaksi per periode dan mengunduhnya sebagai berkas CSV yang bisa dibuka di Excel.",
+            "Pengurus.",
+            ["Transaksi sudah tercatat pada periode yang ingin dilihat."],
+            [("Jenis laporan", "Pembelian dari nasabah, Penjualan ke pengepul, Pengeluaran, Net kas, Penarikan saldo, Saldo nasabah, atau Stok sampah."),
+             ("Periode", "Hari ini, Bulan ini, atau Rentang bebas. Rentang bebas menampilkan pilihan Dari tanggal sampai tanggal."),
+             ("Tabel laporan", "Isi laporan sesuai pilihan."),
+             ("Unduh CSV (dibuka di Excel)", "Mengunduh isi tabel sebagai berkas CSV.")],
+            ["Buka menu Laporan.", "Pilih Jenis laporan.", "Pilih Periode. Untuk Rentang bebas, klik tanggal awal lalu tanggal akhir.", "Baca tabel yang tampil.", "Klik Unduh CSV (dibuka di Excel) jika perlu berkasnya."],
+            ["Tabel menyesuaikan pilihan. Unduhan menghasilkan berkas CSV dengan nama sesuai jenis laporan dan periode."],
+            ["Tabel muncul dan berkas CSV terunduh."],
+            [("Tulisan Tidak ada data pada periode ini", "Coba periode yang lebih luas."),
+             ("Halaman tidak menampilkan tabel pada Rentang bebas", "Pilih dua tanggal, awal dan akhir. Satu tanggal saja belum cukup."),
+             ("Kolom CSV tampak menyatu di Excel", "Pakai Data lalu From Text/CSV dan pilih pemisah titik koma.")],
+            "Laporan Saldo nasabah dan Stok sampah menunjukkan kondisi saat ini, jadi tidak terpengaruh oleh pilihan periode. Aplikasi menyediakan unduh CSV, belum ada tombol cetak."),
+
+        "Pengaturan": G(
+            "Melihat status penyimpanan data, mengunduh cadangan, mengatur nomor WhatsApp Pengurus, membersihkan data percobaan (Pengurus Utama), dan mengganti PIN sendiri.",
+            "Pengurus.",
+            ["Untuk ganti PIN: PIN yang sekarang."],
+            [("Penyimpanan data", "Keterangan apakah data disimpan di Postgres (Neon) atau berkas SQLite."),
+             ("Unduh cadangan data (JSON, tanpa PIN)", "Menyimpan salinan seluruh data ke komputer Anda. Disarankan dilakukan berkala."),
+             ("Nomor WhatsApp pengurus", "Dipakai tombol Hubungi Pengurus via WhatsApp di akun nasabah. Klik Simpan nomor WhatsApp pengurus setelah mengisi."),
+             ("Ganti PIN saya", "Isi PIN sekarang, PIN baru (6 angka), dan ulangi, lalu klik Simpan PIN baru."),
+             ("Pembersihan data percobaan", "Khusus Pengurus Utama. Membuat cadangan otomatis lalu menghapus setoran, penarikan, penjualan, pengeluaran, notifikasi, dan saldo awal percobaan. Akun Pengurus, jenis sampah, harga, dan pengaturan tetap ada.")],
+            ["Buka menu Pengaturan.", "Isi nomor WhatsApp Pengurus lalu simpan agar nasabah bisa menghubungi Anda.", "Unduh cadangan data secara berkala.", "Ganti PIN jika perlu."],
+            ["Nomor WhatsApp tersimpan dan dipakai pada akun nasabah.", "PIN baru berlaku pada login berikutnya."],
+            ["Muncul pesan hijau, misalnya Nomor WhatsApp pengurus disimpan atau PIN berhasil diganti."],
+            [("Pesan Nomor tidak valid", "Gunakan format 08... atau 628... (10 sampai 15 digit)."),
+             ("Pesan PIN sekarang salah", "Ketik ulang PIN lama dengan teliti."),
+             ("Pesan PIN harus 6 angka", "PIN baru terdiri dari tepat 6 angka dan tidak boleh pola mudah ditebak, misalnya 123456 atau 111111.")],
+            "Jalankan Pembersihan data percobaan hanya sekali, sebelum data asli dimasukkan."),
+
+        "Panduan Penggunaan": G(
+            "Berisi tutorial lengkap setiap menu aplikasi.",
+            "Semua pengguna. Pengurus melihat panduan ketiga peran.",
+            ["Tidak ada."],
+            [("Tab", "Pilih tab sesuai kebutuhan. Klik judul halaman di dalam tab untuk membukanya."),
+             ("Panduan Halaman Ini", "Ikon tanda tanya kecil di bagian atas setiap halaman untuk membuka penjelasan halaman yang sedang dibuka.")],
+            ["Pilih tab.", "Klik halaman yang ingin dipelajari.", "Baca bagian Fungsi, Langkah, dan Kendala."],
+            ["Tidak ada data yang berubah."], ["Penjelasan halaman terbuka."],
+            [("Ingin panduan halaman lain", "Buka menu Panduan Penggunaan dan pilih halamannya.")]),
+    }
+
+    # =====================================================================
+    # PANDUAN NASABAH
+    # =====================================================================
+    NASABAH = {
+        "Notifikasi": G(
+            "Menerima pemberitahuan tentang akun dan transaksi Anda sendiri: setoran baru yang perlu diperiksa, perubahan saldo, dan perkembangan pengajuan penarikan.",
+            "Nasabah. Anda hanya menerima notifikasi milik Anda sendiri.",
+            ["Tidak ada yang perlu disiapkan. Notifikasi dibuat otomatis saat aktivitasnya berhasil tersimpan."],
+            [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping menampilkan angka jumlah notifikasi yang belum dibaca, misalnya Notifikasi (2). Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
+             ("Pilihan Belum dibaca / Semua riwayat", "Belum dibaca hanya menampilkan yang baru. Semua riwayat menampilkan juga yang sudah dibaca, jadi aktivitas sebelumnya tetap bisa dilihat."),
+             ("Tandai Semua Dibaca", "Menandai seluruh notifikasi Anda sebagai sudah dibaca sekaligus."),
+             ("Kartu notifikasi", "Berisi ikon, judul, label tingkat kepentingan (Perlu tindakan, Informasi, atau Selesai), label Baru jika belum dibaca, ringkasan aktivitas, serta waktu kejadian. Yang terbaru ada paling atas."),
+             ("Buka halaman", "Membuka halaman yang berkaitan dengan aktivitas itu dan sekaligus menandai notifikasi sebagai dibaca."),
+             ("Tandai dibaca", "Menandai satu notifikasi sebagai dibaca tanpa membuka halamannya."),
+             ("Tampilkan lebih banyak", "Muncul jika notifikasi lebih dari 20, untuk memuat yang lebih lama.")],
+            ["Lihat angka di menu Notifikasi (di bawah Beranda, pada panel menu). Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
+            ["Notifikasi berubah menjadi sudah dibaca dan angka pada menu berkurang.", "Notifikasi tetap tersimpan sehingga tidak hilang saat halaman dimuat ulang atau Anda berpindah halaman.", "Jumlah angka diperiksa otomatis setiap 15 detik, jadi notifikasi dari aktivitas pengguna lain akan muncul sendiri tanpa perlu muat ulang."],
+            ["Angka pada menu berkurang dan label Baru hilang dari kartu."],
+            [("Tidak ada notifikasi padahal Pengurus sudah mencatat setoran", "Muat ulang halaman atau tunggu beberapa detik. Notifikasi baru muncul otomatis. Hubungi Pengurus jika tetap tidak ada."),
+             ("Notifikasi setoran perlu diperiksa", "Klik Buka halaman untuk menuju Persetujuan Setoran, cocokkan dengan hasil timbangan, lalu setujui.")],
+            "Notifikasi Nasabah: Setoran baru perlu diperiksa (Perlu tindakan); Setoran dicatat dan disetujui, Penarikan selesai (Selesai); Saldo diperbarui, Pengajuan penarikan terkirim atau disetujui atau ditolak, Setoran diubah atau dibatalkan (Informasi). Saat penarikan siap diambil, notifikasi Perlu tindakan memuat jadwal pengambilan."),
+
+        "Beranda": G(
+            "Menampilkan saldo tabungan dan ringkasan aktivitas Anda.",
+            "Nasabah.",
+            ["Tidak ada yang perlu disiapkan."],
+            [("Saldo Tabungan Saya", "Saldo dari setoran Tabungan yang sudah Anda setujui dikurangi penarikan. Di bawahnya ada keterangan jumlah setoran yang menunggu persetujuan. Tulisan Dapat ditarik menunjukkan saldo tabungan. Saldo yang benar-benar bisa diajukan (setelah dikurangi pengajuan yang sedang berjalan) ada di menu Saldo Saya."),
+             ("Periksa setoran sekarang", "Tombol yang muncul bila ada setoran menunggu persetujuan. Membuka menu Persetujuan Setoran."),
+             ("Kotak status penarikan", "Muncul jika Anda punya pengajuan penarikan yang sedang berjalan, lengkap dengan statusnya. Diperbarui sendiri tiap 15 detik."),
+             ("Kartu ringkasan", "Sampah disetorkan (kg dan pcs), Transaksi disetujui, Total pernah ditarik, Dibayar tunai, dan Disedekahkan untuk masjid. Dua yang terakhir bukan saldo: uang tunai sudah Anda terima, dan sedekah diteruskan ke masjid."),
+             ("Aktivitas terbaru", "Lima kegiatan terakhir Anda.")],
+            ["Masuk ke akun Nasabah.", "Lihat saldo di kartu hijau.", "Jika ada tombol Periksa setoran sekarang, klik untuk menyetujui setoran.", "Baca Aktivitas terbaru."],
+            ["Tombol hanya berpindah halaman, tidak mengubah data."],
+            ["Saldo dan kartu sesuai dengan menu Saldo Saya dan Riwayat Setoran."],
+            [("Setoran belum menambah saldo", "Setoran harus Anda setujui dulu, dan saldo hanya bertambah dari setoran Tabungan. Setoran Tunai (dibayar langsung) dan Sedekah (untuk masjid) tidak menambah saldo."),
+             ("Tulisan Belum ada aktivitas", "Setoran pertama Anda akan muncul setelah dicatat Pengurus.")]),
+
+        "Persetujuan Setoran": G(
+            "Memeriksa setoran yang dimasukkan Pengurus dan menyetujuinya jika cocok dengan hasil penimbangan.",
+            "Nasabah.",
+            ["Pengurus sudah memasukkan setoran dengan pilihan persetujuan lewat akun Anda.", "Anda ingat hasil penimbangan sampah Anda."],
+            [("Kartu transaksi", "Berisi nomor transaksi, tanggal, metode (Tabungan, Tunai, atau Sedekah), status, dan Total."),
+             ("Lihat Rincian", "Membuka tabel Jenis, Jumlah, Harga, dan Subtotal."),
+             ("Kotak centang Saya sudah mencocokkan dengan hasil penimbangan", "Harus dicentang agar tombol setuju aktif."),
+             ("Setujui Setoran", "Menyetujui transaksi.")],
+            ["Buka menu Persetujuan Setoran (atau klik Periksa setoran sekarang di Beranda).", "Klik Lihat Rincian.", "Cocokkan jenis dan berat dengan hasil timbangan.", "Jika sudah cocok, centang kotak pencocokan.", "Klik Setujui Setoran."],
+            ["Status menjadi Disetujui. Stok bank sampah bertambah, dan jika metodenya Tabungan, saldo Anda ikut bertambah. Metode Tunai dan Sedekah tidak menambah saldo."],
+            ["Transaksi hilang dari halaman ini dan muncul di Riwayat Setoran berstatus Disetujui."],
+            [("Tombol Setujui Setoran abu-abu", "Centang kotak pencocokan dulu."),
+             ("Ada yang tidak sesuai", "Jangan disetujui. Hubungi Pengurus untuk dikoreksi. Rincian tidak bisa diubah dari akun Anda."),
+             ("Tulisan Tidak ada setoran yang perlu diperiksa", "Tidak ada setoran yang menunggu persetujuan. Jika Pengurus baru memasukkan data, muat ulang halaman.")]),
+
+        "Riwayat Setoran": G(
+            "Melihat semua setoran Anda beserta statusnya.",
+            "Nasabah.",
+            ["Tidak ada."],
+            [("Periode", "Pilih Semua, Bulan ini, atau 30 hari terakhir."),
+             ("Daftar setoran", "Tiap baris berisi nomor, tanggal, total, metode, dan status. Klik untuk membuka tabel rincian.")],
+            ["Buka menu Riwayat Setoran.", "Pilih Periode.", "Klik setoran untuk melihat rinciannya."],
+            ["Tidak ada data yang berubah."], ["Daftar menyesuaikan periode yang dipilih."],
+            [("Tulisan Belum ada setoran pada periode ini", "Pilih periode Semua."),
+             ("Status Menunggu", "Setoran belum Anda setujui. Buka Persetujuan Setoran."),
+             ("Status Dibatalkan", "Setoran dibatalkan Pengurus dan tidak dihitung. Tanyakan alasannya kepada Pengurus.")]),
+
+        "Saldo Saya": G(
+            "Melihat saldo dan mutasi tabungan, serta mengajukan penarikan saldo.",
+            "Nasabah.",
+            ["Memiliki saldo dari setoran Tabung yang sudah disetujui.", "Tidak sedang memiliki pengajuan penarikan yang belum selesai."],
+            [("Saldo Tabungan Saya", "Saldo saat ini."),
+             ("Saldo tabungan dan Saldo tersedia untuk ditarik", "Saldo tersedia sudah dikurangi pengajuan yang sedang berjalan."),
+             ("Nominal yang ingin ditarik (Rp)", "Isi jumlah yang ingin diambil. Muncul peringatan bila melebihi saldo tersedia."),
+             ("Pilihan A, Kirim pengajuan", "Mengirim pengajuan ke Pengurus lewat aplikasi. Tombol nonaktif jika nominal nol, melebihi saldo, atau masih ada pengajuan berjalan."),
+             ("Pilihan B, Hubungi Pengurus via WhatsApp", "Membuka WhatsApp dengan pesan berisi nama dan nominal. Aktif jika nomor WhatsApp Pengurus sudah diatur dan nominal diisi. Pesan ini tidak tercatat otomatis di aplikasi."),
+             ("Mutasi tabungan", "Daftar tanggal, keterangan, dan jumlah. Tanda plus untuk setoran, tanda minus untuk penarikan.")],
+            ["Buka menu Saldo Saya.", "Isi Nominal yang ingin ditarik (Rp).", "Pilih Pilihan A lalu klik Kirim pengajuan, atau Pilihan B untuk menghubungi Pengurus.", "Pantau status pada kotak kuning di halaman ini, Beranda, atau menu Riwayat Penarikan.", "Ikuti jadwal pengambilan dari Pengurus."],
+            ["Pengajuan terkirim dengan status Menunggu Konfirmasi dan saldo belum berkurang.",
+             "Alur selanjutnya: Disetujui, lalu Menunggu Pengambilan (jadwal ditentukan Pengurus), lalu Selesai setelah uang Anda terima dan Pengurus mengonfirmasi. Saldo baru berkurang pada tahap Selesai.",
+             "Jika ditolak, statusnya Ditolak dan alasannya bisa dibaca di menu Riwayat Penarikan."],
+            ["Muncul pesan hijau Pengajuan penarikan terkirim.", "Kotak status berwarna kuning menampilkan pengajuan Anda."],
+            [("Tombol Kirim pengajuan abu-abu", "Isi nominal lebih dari nol, jangan melebihi saldo tersedia, dan pastikan tidak ada pengajuan lain yang berjalan."),
+             ("Pesan Kamu masih punya pengajuan yang belum selesai", "Tunggu sampai pengajuan sebelumnya selesai atau ditolak."),
+             ("Tulisan Nomor WhatsApp pengurus belum diatur", "Pakai Pilihan A, atau minta Pengurus mengisi nomornya.")]),
+
+        "Riwayat Penarikan": G(
+            "Melihat pengajuan penarikan dan penarikan yang sudah dibayarkan.",
+            "Nasabah.",
+            ["Tidak ada."],
+            [("Tiga kartu", "Total pernah ditarik, Jumlah penarikan, dan Pengajuan berjalan."),
+             ("Pengajuan penarikan", "Tabel Diajukan, Nominal, Status, Dibayar, dan Keterangan. Keterangan berisi jadwal pengambilan atau alasan penolakan."),
+             ("Penarikan yang sudah dibayarkan", "Tabel Tanggal, Jumlah, dan Diproses oleh siapa.")],
+            ["Buka menu Riwayat Penarikan.", "Baca status pengajuan dan kolom Keterangan."],
+            ["Tidak ada data yang berubah."], ["Status pengajuan sesuai dengan yang dilakukan Pengurus."],
+            [("Tulisan Belum ada pengajuan", "Ajukan dari menu Saldo Saya."),
+             ("Status Ditolak", "Baca alasannya pada kolom Keterangan, lalu hubungi Pengurus bila perlu.")]),
+
+        "Profil Saya": G(
+            "Melihat data akun, memperbarui nomor WhatsApp sendiri, dan mengganti PIN.",
+            "Nasabah.",
+            ["PIN yang sekarang.", "Nomor WhatsApp aktif yang ingin didaftarkan (jika ingin mengubah nomor)."],
+            [("Kartu Nama, Nomor Nasabah, Nomor WhatsApp, dan Peran", "Data akun Anda. Nomor Nasabah (mis. NSB-0002) dibuat otomatis, tetap, dan unik untuk Anda. Nama dan nomor WhatsApp dipakai untuk masuk. Hubungi Pengurus untuk mengubah nama."),
+             ("Edit Nomor WhatsApp", "Klik untuk membuka isian Nomor WhatsApp baru, lalu klik Simpan (atau Batal untuk membatalkan). Nomor boleh diawali 08, 628, atau +62. Nomor ini dipakai Pengurus saat menghubungi Anda lewat WhatsApp terkait penarikan saldo."),
+             ("Ganti PIN", "Isi PIN sekarang, PIN baru (6 angka), dan Ulangi PIN baru, lalu klik Simpan PIN baru."),
+             ("Keluar", "Tombol Keluar ada di bagian bawah menu samping.")],
+            ["Buka menu Profil Saya.", "Untuk mengubah nomor WhatsApp: klik Edit Nomor WhatsApp, isi nomor baru, lalu klik Simpan.", "Isi tiga kolom PIN.", "Klik Simpan PIN baru.", "Untuk mengakhiri sesi, klik Keluar di menu samping."],
+            ["Nomor WhatsApp baru tersimpan di database dan tetap tampil setelah Anda keluar lalu masuk kembali.", "PIN baru berlaku pada login berikutnya.", "Setelah Keluar, Anda kembali ke halaman login."],
+            ["Muncul pesan hijau Nomor WhatsApp berhasil diperbarui atau PIN berhasil diganti."],
+            [("Pesan Format nomor WhatsApp tidak sesuai", "Gunakan nomor seluler Indonesia, misalnya 0812xxxxxxxx atau +62 812xxxxxxxx. Nomor tidak boleh berisi huruf."),
+             ("Pesan PIN sekarang salah", "Ketik ulang dengan teliti."),
+             ("Pesan PIN harus 6 angka atau kedua isian harus sama", "Ketik 6 angka dan samakan persis dengan kolom ulangi."),
+             ("Lupa PIN", "Minta Pengurus mengatur ulang PIN lewat menu Data Pengguna.")]),
+
+        "Panduan Penggunaan": G(
+            "Berisi tutorial lengkap menu yang tersedia untuk Nasabah.",
+            "Nasabah.", ["Tidak ada."],
+            [("Tab dan judul halaman", "Klik judul halaman untuk membuka penjelasannya."),
+             ("Panduan Halaman Ini", "Ikon tanda tanya kecil di bagian atas setiap halaman untuk membuka penjelasan halaman yang sedang dibuka.")],
+            ["Pilih halaman yang ingin dipelajari.", "Baca langkah-langkahnya."],
+            ["Tidak ada data yang berubah."], ["Penjelasan terbuka."],
+            [("Ingin panduan halaman lain", "Buka menu Panduan Penggunaan dan pilih halamannya.")]),
+    }
+
+    # =====================================================================
+    # PANDUAN PENGEPUL (tanpa harga beli nasabah, saldo, atau kas)
+    # =====================================================================
+    PENGEPUL = {
+        "Notifikasi": G(
+            "Menerima pemberitahuan tentang penjualan yang dicatat atas nama Anda dan perubahan perkiraan stok sampah.",
+            "Pengepul. Anda hanya menerima notifikasi yang berkaitan dengan hak akses Pengepul.",
+            ["Tidak ada yang perlu disiapkan. Notifikasi dibuat otomatis saat aktivitasnya berhasil tersimpan."],
+            [("Ikon lonceng dan angka", "Menu Notifikasi di panel samping menampilkan angka jumlah notifikasi yang belum dibaca, misalnya Notifikasi (2). Angka muncul dengan warna oranye dan ikon lonceng menjadi aktif. Angka hilang jika semua sudah dibaca."),
+             ("Pilihan Belum dibaca / Semua riwayat", "Belum dibaca hanya menampilkan yang baru. Semua riwayat menampilkan juga yang sudah dibaca, jadi aktivitas sebelumnya tetap bisa dilihat."),
+             ("Tandai Semua Dibaca", "Menandai seluruh notifikasi Anda sebagai sudah dibaca sekaligus."),
+             ("Kartu notifikasi", "Berisi ikon, judul, label tingkat kepentingan (Perlu tindakan, Informasi, atau Selesai), label Baru jika belum dibaca, ringkasan aktivitas, serta waktu kejadian. Yang terbaru ada paling atas."),
+             ("Buka halaman", "Membuka halaman yang berkaitan dengan aktivitas itu dan sekaligus menandai notifikasi sebagai dibaca."),
+             ("Tandai dibaca", "Menandai satu notifikasi sebagai dibaca tanpa membuka halamannya."),
+             ("Tampilkan lebih banyak", "Muncul jika notifikasi lebih dari 20, untuk memuat yang lebih lama.")],
+            ["Lihat angka di menu Notifikasi (di bawah Beranda, pada panel menu). Saat ada notifikasi baru, muncul juga pemberitahuan singkat di layar.", "Klik Notifikasi.", "Baca kartu yang berlabel Baru, mulai dari yang paling atas.", "Klik Buka halaman untuk langsung menuju halaman yang berkaitan, atau Tandai dibaca jika cukup membaca saja.", "Klik Tandai Semua Dibaca bila semua sudah selesai Anda baca."],
+            ["Notifikasi berubah menjadi sudah dibaca dan angka pada menu berkurang.", "Notifikasi tetap tersimpan sehingga tidak hilang saat halaman dimuat ulang atau Anda berpindah halaman.", "Jumlah angka diperiksa otomatis setiap 15 detik, jadi notifikasi dari aktivitas pengguna lain akan muncul sendiri tanpa perlu muat ulang."],
+            ["Angka pada menu berkurang dan label Baru hilang dari kartu."],
+            [("Tidak ada notifikasi padahal sudah mengangkut sampah", "Penjualan dicatat oleh Pengurus. Notifikasi muncul setelah Pengurus menyimpannya."),
+             ("Ada notifikasi penjualan dibatalkan", "Pengurus membatalkan catatan itu karena koreksi. Hubungi Pengurus untuk keterangan.")],
+            "Notifikasi Pengepul: Penjualan tercatat (Selesai, menuju Riwayat Penjualan); Penjualan dibatalkan dan Stok sampah berubah (Informasi, menuju Riwayat Penjualan atau Perkiraan Stok). Notifikasi tidak memuat informasi internal Pengurus."),
+
+        "Beranda": G(
+            "Menampilkan ringkasan stok sampah yang tersedia untuk diangkut.",
+            "Pengepul.",
+            ["Tidak ada."],
+            [("Empat kartu", "Jenis sampah tersedia, Perkiraan berat (kg), Perkiraan barang (pcs), dan Stok diperbarui (tanggal pencatatan terakhir)."),
+             ("Stok per jenis", "Kartu tiap jenis berisi jumlah dan batang perbandingan antar jenis."),
+             ("Catatan di bawah", "Stok adalah perkiraan. Berat akhir mengikuti hasil penimbangan saat pengangkutan.")],
+            ["Masuk ke akun Pengepul.", "Baca kartu ringkasan.", "Lihat Stok per jenis untuk mempersiapkan pengangkutan."],
+            ["Tidak ada data yang berubah."], ["Kartu menampilkan stok terbaru."],
+            [("Tulisan Belum ada sampah terkumpul", "Stok kembali nol setelah pengangkutan dan terisi lagi saat ada setoran baru."),
+             ("Angka berbeda dengan timbangan", "Angka di aplikasi hanya perkiraan. Pegangan akhirnya adalah timbangan saat pengangkutan.")]),
+
+        "Perkiraan Stok": G(
+            "Menampilkan daftar perkiraan sampah yang terkumpul dan belum diangkut.",
+            "Pengepul.", ["Tidak ada."],
+            [("Kartu stok", "Jenis, label Tersedia, jumlah, dan batang perbandingan."),
+             ("Tabel", "Kolom Jenis, Satuan, dan Perkiraan.")],
+            ["Buka menu Perkiraan Stok.", "Baca kartu dan tabel."],
+            ["Tidak ada data yang berubah."], ["Daftar stok tampil."],
+            [("Tulisan Belum ada sampah terkumpul", "Tunggu hingga ada setoran baru.")],
+            "Stok merupakan perkiraan berdasarkan pencatatan internal."),
+
+        "Riwayat Penjualan": G(
+            "Melihat catatan pengangkutan dan penjualan yang atas nama Anda.",
+            "Pengepul. Pencatatan dilakukan oleh Pengurus saat Anda datang mengangkut, jadi halaman ini hanya untuk melihat.",
+            ["Pengurus sudah mencatat penjualan atas nama Anda."],
+            [("Daftar penjualan", "Tiap baris berisi nomor, tanggal, total, dan status. Klik untuk membuka."),
+             ("Isi penjualan", "Tabel Jenis, Satuan, Berat, Harga, dan Jumlah, serta Total penjualan.")],
+            ["Buka menu Riwayat Penjualan.", "Klik penjualan yang ingin diperiksa.", "Cocokkan berat dan harga dengan catatan Anda."],
+            ["Tidak ada data yang berubah."], ["Rincian penjualan tampil lengkap."],
+            [("Tulisan Belum ada laporan penjualan untukmu", "Belum ada penjualan yang dicatat atas nama Anda."),
+             ("Catatan tidak sesuai", "Hubungi Pengurus untuk dikoreksi. Perubahan hanya bisa dilakukan Pengurus."),
+             ("Status Dibatalkan", "Pengurus membatalkan catatan itu karena ada koreksi.")]),
+
+        "Profil Saya": G(
+            "Melihat data akun, memperbarui nomor WhatsApp sendiri, dan mengganti PIN.",
+            "Pengepul.",
+            ["PIN yang sekarang.", "Nomor WhatsApp aktif yang ingin didaftarkan (jika ingin mengubah nomor)."],
+            [("Kartu Nama, Nomor WhatsApp, dan Peran", "Data akun Anda. Nama dikelola Pengurus; Nomor WhatsApp dapat Anda ubah sendiri. Keduanya dipakai untuk masuk."),
+             ("Edit Nomor WhatsApp", "Klik untuk membuka isian Nomor WhatsApp baru, lalu klik Simpan (atau Batal untuk membatalkan). Nomor boleh diawali 08, 628, atau +62. Anda hanya dapat mengubah nomor milik akun Anda sendiri."),
+             ("Ganti PIN", "Isi PIN sekarang, PIN baru (6 angka), dan Ulangi PIN baru, lalu klik Simpan PIN baru."),
+             ("Keluar", "Tombol Keluar ada di bagian bawah menu samping.")],
+            ["Buka menu Profil Saya.", "Untuk mengubah nomor WhatsApp: klik Edit Nomor WhatsApp, isi nomor baru, lalu klik Simpan.", "Isi tiga kolom PIN.", "Klik Simpan PIN baru.", "Untuk mengakhiri sesi, klik Keluar di menu samping."],
+            ["Nomor WhatsApp baru tersimpan di database dan tetap tampil setelah Anda keluar lalu masuk kembali.", "PIN baru berlaku pada login berikutnya."],
+            ["Muncul pesan hijau Nomor WhatsApp berhasil diperbarui atau PIN berhasil diganti."],
+            [("Pesan Format nomor WhatsApp tidak sesuai", "Gunakan nomor seluler Indonesia, misalnya 0812xxxxxxxx atau +62 812xxxxxxxx. Nomor tidak boleh berisi huruf."),
+             ("Pesan PIN sekarang salah", "Ketik ulang dengan teliti."),
+             ("Lupa PIN", "Minta Pengurus mengatur ulang PIN lewat menu Data Pengguna.")]),
+
+        "Panduan Penggunaan": G(
+            "Berisi tutorial lengkap menu yang tersedia untuk Pengepul.",
+            "Pengepul.", ["Tidak ada."],
+            [("Tab dan judul halaman", "Klik judul halaman untuk membuka penjelasannya."),
+             ("Panduan Halaman Ini", "Ikon tanda tanya kecil di bagian atas setiap halaman untuk membuka penjelasan halaman yang sedang dibuka.")],
+            ["Pilih halaman yang ingin dipelajari.", "Baca langkah-langkahnya."],
+            ["Tidak ada data yang berubah."], ["Penjelasan terbuka."],
+            [("Ingin panduan halaman lain", "Buka menu Panduan Penggunaan dan pilih halamannya.")]),
+    }
+
+
+
+
+    # =====================================================================
+    # PANDUAN UMUM (sebelum login) dan halaman baru versi 2.0
+    # =====================================================================
+    PANDUAN_UMUM = [
+        ("1. Apa itu EcoLedger Darling", [
+            ("p", "EcoLedger Darling adalah aplikasi untuk membantu kegiatan **Bank Sampah Darling Berseri**. Sampah yang disetorkan warga ditimbang dan dicatat, nilainya dihitung otomatis dari jenis, berat, dan harga, lalu masuk ke tabungan Nasabah."),
+            ("p", "Aplikasi juga mencatat penjualan sampah kepada pengepul, stok sampah, pengeluaran, dan laporan, sehingga pencatatan lebih teratur dan mudah diperiksa.")]),
+        ("2. Siapa saja yang menggunakan aplikasi", [
+            ("u", ["**Pengurus**: petugas Bank Sampah yang mencatat dan mengelola kegiatan sehari-hari.",
+                   "**Nasabah**: warga yang menabung sampah.",
+                   "**Pengepul**: pembeli sampah yang datang mengangkut sampah dari Bank Sampah."]),
+            ("p", "Akun dibuat oleh Pengurus. Pendaftaran tidak terbuka untuk umum.")]),
+        ("3. Perbedaan Pengurus, Nasabah, dan Pengepul", [
+            ("u", ["**Pengurus** dapat mencatat setoran, mengelola data Nasabah, memproses penarikan saldo, mencatat penjualan ke pengepul, mengatur stok dan harga, mencatat pengeluaran, dan melihat laporan. Hak akses Pengurus dapat berbeda-beda sesuai tugasnya.",
+                   "**Nasabah** dapat melihat saldo tabungan dan riwayat setoran, menyetujui setoran, mengajukan penarikan saldo, serta memperbarui profil dan nomor WhatsApp. Nasabah hanya melihat datanya sendiri.",
+                   "**Pengepul** dapat melihat perkiraan stok dan riwayat penjualan yang terkait dengannya. Pengepul tidak dapat melihat harga beli, saldo Nasabah, kas, atau pengeluaran."])]),
+        ("4. Cara masuk ke aplikasi", [
+            ("n", ["Klik **Masuk ke Aplikasi** di halaman awal.",
+                   "Pilih jenis akun Anda: Pengurus, Nasabah, atau Pengepul.",
+                   "Isi **Nama Lengkap**, **Nomor WhatsApp**, dan **PIN** (6 angka), lalu klik tombol Masuk. Huruf besar atau kecil pada nama tidak berpengaruh.",
+                   "Jika PIN Anda masih sementara dari Pengurus, aplikasi meminta Anda membuat PIN baru terlebih dahulu.",
+                   "Lupa PIN? Minta Pengurus mengatur ulang PIN Anda."]),
+            ("p", "Tidak perlu email. Akun dibuat oleh Pengurus; jika belum punya akun, hubungi Pengurus Bank Sampah Darling Berseri.")]),
+        ("5. Gambaran penggunaan aplikasi", [
+            ("n", ["Nasabah membawa sampah ke Bank Sampah. Pengurus menimbang dan mencatat setoran di aplikasi.",
+                   "Nasabah memeriksa dan menyetujui setoran (di lokasi atau lewat akunnya).",
+                   "Ada tiga metode: **Tabungan** (nilai masuk saldo Nasabah dan dapat ditarik kapan saja), **Tunai** (nilai dibayar langsung, saldo tidak bertambah), dan **Sedekah** (nilai sampah disalurkan untuk masjid, Nasabah tidak menerima uang dan saldo tidak bertambah).",
+                   "Saat pengepul datang, Pengurus mencatat penjualan. Stok sampah kembali nol dan kas diperbarui.",
+                   "Pengurus melihat ringkasan dan laporan di dashboard."]),
+            ("p", "Setelah masuk, menu **Panduan Penggunaan** di panel menu berisi tutorial lengkap sesuai jenis akun Anda, dan ikon **?** di atas setiap halaman menjelaskan halaman yang sedang dibuka.")]),
+    ]
+
+    PENGURUS["Dana Sedekah"] = G(
+        "Mencatat dan memantau dana dari sampah yang disedekahkan untuk masjid. Dana ini terpisah dari kas operasional dan tidak dipakai untuk kebutuhan operasional.",
+        "Pengurus yang berhak mengelola keuangan.",
+        ["Ada setoran bermetode Sedekah yang sudah berstatus Disetujui (dibuat di Input Setoran)."],
+        [("Tiga kartu", "Total dana sedekah masuk, Menunggu penyaluran, dan Sudah disalurkan."),
+         ("Setoran sedekah yang disalurkan", "Pilih satu atau beberapa setoran yang dananya sudah diserahkan ke masjid. Tombol Pilih semua yang menunggu memilih semuanya."),
+         ("Tanggal penyaluran dan Nama masjid penerima", "Isi tanggal sebenarnya dana diserahkan dan nama masjid. Catatan boleh dikosongkan."),
+         ("Nominal yang disalurkan", "Otomatis sama dengan jumlah nilai setoran yang dipilih, supaya setiap rupiah dapat ditelusuri."),
+         ("Riwayat penyaluran", "Daftar semua catatan penyaluran beserta setoran yang tercakup, pencatat, dan waktunya. Catatan yang salah dapat dibatalkan; dananya kembali berstatus Menunggu penyaluran."),
+         ("Semua setoran sedekah", "Tabel seluruh setoran sedekah dengan status Menunggu penyaluran atau Sudah disalurkan.")],
+        ["Buka menu Dana Sedekah.", "Lihat kartu Menunggu penyaluran.", "Setelah dana diserahkan ke masjid, pilih setoran yang bersangkutan.", "Isi tanggal dan nama masjid, periksa Nominal.", "Klik Catat penyaluran lalu Ya, catat penyaluran."],
+        ["Setoran terpilih berubah menjadi Sudah disalurkan dan muncul di Riwayat penyaluran.", "Nasabah yang bersangkutan mendapat notifikasi, dan kartu Dana Sedekah di Beranda ikut berubah."],
+        ["Kartu Sudah disalurkan bertambah sebesar nominal, Menunggu penyaluran berkurang dengan nominal yang sama."],
+        [("Tidak ada setoran yang bisa dipilih", "Semua dana sudah disalurkan, atau belum ada setoran Sedekah yang disetujui nasabah."),
+         ("Salah mencatat penyaluran", "Buka Riwayat penyaluran, klik catatan yang salah, lalu Batalkan catatan ini.")],
+        "Dana sedekah tidak termasuk saldo tabungan Nasabah dan tidak masuk keuntungan. Net Kas sudah mengurangkannya, jadi dana ini tidak ikut tampak sebagai kas yang bebas dipakai."
+    )
+
+    PENGURUS["Import Data Nasabah"] = G(
+        "Memasukkan banyak Nasabah beserta saldo awalnya sekaligus dari berkas Excel atau CSV, tanpa mengisi rincian jenis sampah.",
+        "Pengurus Utama dan Pengurus Keuangan.",
+        ["Template dari tombol Unduh template Excel atau Unduh template CSV, diisi dengan kolom nama, nomor_whatsapp, dan saldo_awal (kolom pin dan email boleh dikosongkan).",
+         "Nomor ID Nasabah tidak perlu diisi; dibuat otomatis (NSB-0001, dst.)."],
+        [("Unduh template", "Berkas kosong berisi judul kolom dan petunjuk pengisian. Lembar Petunjuk di berkas Excel tidak ikut diimpor."),
+         ("Unggah berkas", "Pilih berkas .xlsx atau .csv (maksimal 2 MB dan 2000 baris)."),
+         ("Pratinjau", "Setiap baris diberi status: Akan dibuat, Sudah terdaftar, atau Bermasalah, lengkap dengan keterangan. Belum ada data yang disimpan pada tahap ini."),
+         ("Perbarui juga akun yang sudah terdaftar", "Tidak dicentang: akun lama dilewati. Dicentang: nomor WhatsApp hanya diisi jika masih kosong, dan saldo awal dicatat hanya jika akun itu belum punya saldo awal. Akun lama tidak pernah ditimpa."),
+         ("Buat PIN acak", "Jika dicentang, tiap akun baru yang PIN-nya kosong di berkas mendapat PIN sementara 6 angka, dan Anda dapat mengunduh daftarnya satu kali. Nasabah diminta menggantinya saat masuk pertama kali."),
+         ("Simpan data ke aplikasi", "Aktif setelah pratinjau dicentang diperiksa. Cadangan dibuat otomatis sebelum data disimpan.")],
+        ["Buka menu Import Data Nasabah.", "Unduh template dan isi data Nasabah.", "Unggah berkas.", "Periksa pratinjau. Perbaiki baris Bermasalah di berkas jika perlu, lalu unggah ulang.",
+         "Centang pernyataan sudah memeriksa, lalu klik Simpan data ke aplikasi.", "Baca hasil import, unduh daftar PIN bila dibuat, lalu klik Selesai."],
+        ["Nasabah baru dibuat dengan Nomor ID otomatis. Saldo awal langsung masuk ke saldo tabungan sebagai Saldo awal, bukan setoran sampah, sehingga tidak muncul di riwayat setoran dan tidak mengubah pembelian, stok, atau net kas."],
+        ["Muncul ringkasan jumlah berhasil, diperbarui, dilewati, dan bermasalah.", "Nasabah tampil di menu Nasabah beserta saldonya."],
+        [("Baris bermasalah", "Baca kolom Keterangan: biasanya nomor WhatsApp kosong atau tidak valid, kombinasi nama + nomor ganda, PIN terlalu mudah ditebak, atau saldo bukan angka bulat."),
+         ("Mengunggah berkas yang sama dua kali", "Aman: akun yang sudah terdaftar dilewati, sehingga tidak ada data ganda.")],
+        "Saldo awal dicatat sekali per Nasabah. Untuk menambah saldo setelahnya, gunakan setoran biasa.")
+
+    PENGURUS["Riwayat Aktivitas"] = G(
+        "Melihat siapa melakukan apa dan kapan, serta riwayat login.",
+        "Pengurus Utama.",
+        ["Tidak ada yang perlu disiapkan."],
+        [("Pelaku, Jenis aktivitas, Cari kata", "Menyaring catatan."), ("Tabel aktivitas", "Waktu, nama Pengurus, level, jenis aktivitas, dan rincian."), ("Riwayat login", "Waktu, nama dan nomor WhatsApp (sebagian disamarkan), hasil masuk atau gagal masuk. PIN tidak pernah disimpan atau dicatat.")],
+        ["Buka menu Riwayat Aktivitas.", "Pilih pelaku atau jenis aktivitas bila ingin menyaring.", "Buka tab Riwayat login untuk melihat percobaan masuk."],
+        ["Tidak ada perubahan data."], ["Catatan terbaru ada paling atas."],
+        [("Aktivitas lama tidak ada", "Riwayat menyimpan 3000 catatan terbaru.")])
+
+    PENGURUS["Update & Pengumuman"] = G(
+        "Menulis informasi yang tampil di bagian Update Terbaru pada halaman awal aplikasi.",
+        "Pengurus Utama.",
+        ["Informasi yang benar-benar sudah resmi untuk diumumkan."],
+        [("Judul, Kategori, Tanggal publikasi, Deskripsi", "Isi informasi yang akan tampil."), ("Status Terbit atau Draf", "Hanya Terbit yang tampil untuk pengunjung. Draf tersimpan tanpa tampil."),
+         ("Ubah, Tarik ke draf, Terbitkan, Hapus", "Mengelola update yang sudah ada. Hapus meminta konfirmasi.")],
+        ["Buka menu Update & Pengumuman.", "Isi judul, pilih kategori dan tanggal, tulis deskripsi.", "Pilih status Terbit lalu klik Simpan update."],
+        ["Update berstatus Terbit langsung tampil di halaman awal, urut dari yang terbaru."], ["Muncul pesan Update disimpan."],
+        [("Update tidak tampil di halaman awal", "Pastikan statusnya Terbit dan tanggal publikasinya sudah tiba.")],
+        "Jika belum ada update yang diterbitkan, halaman awal menampilkan keadaan kosong yang rapi.")
+
+    # halaman yang sudah ada: penyesuaian isi untuk versi 2.0
+    PENGURUS["Data Pengguna"] = G(
+        "Mendaftarkan Nasabah dan Pengepul, serta (untuk Pengurus Utama) mengelola akun Pengurus lengkap dengan level hak akses. Pendaftaran hanya dilakukan di sini.",
+        "Pengurus Utama (semua akun) dan Pengurus Operasional (hanya Nasabah dan Pengepul).",
+        ["Nama lengkap dan Nomor WhatsApp orang yang akan didaftarkan. Untuk akun Pengurus, tentukan levelnya.", "Email tidak wajib dan tidak dipakai untuk masuk."],
+        [("Tabel akun", "Nomor ID, nama, nomor WhatsApp, peran, level, status, kesiapan masuk, email (opsional), dan terakhir masuk. PIN tidak pernah ditampilkan."),
+         ("Buat akun baru", "Isi Nama lengkap, Nomor WhatsApp, Peran. Untuk Pengurus pilih Level: Pengurus Utama (semua menu), Pengurus Operasional (setoran, nasabah, stok, harga), atau Pengurus Keuangan (penarikan, penjualan, pengeluaran, laporan, import saldo). Saldo awal bersifat opsional untuk Nasabah. Pilih PIN otomatis (disarankan) atau tentukan sendiri."),
+         ("PIN sementara", "Ditampilkan satu kali setelah akun dibuat atau PIN diatur ulang. Sampaikan secara pribadi. Secara bawaan pengguna diminta menggantinya saat masuk pertama kali."),
+         ("Kelola akun", "Atur ulang PIN, aktifkan atau nonaktifkan akun, ubah data akun (nama, nomor WhatsApp, email), catat saldo awal bila belum ada, serta ubah peran dan level (Pengurus Utama). Tindakan penting meminta konfirmasi Ya atau Batal.")],
+        ["Buka menu Data Pengguna.", "Isi data pada Buat akun baru lalu klik Buat akun.", "Catat PIN yang tampil dan sampaikan ke pemilik akun.",
+         "Untuk mengubah akun lain, pilih akunnya di Kelola akun lalu pilih tindakan dan konfirmasi."],
+        ["Semua akun Pengurus berhak penuh (sama rata), jadi tidak ada pilihan level. Akun baru bisa langsung masuk dengan Nama + Nomor WhatsApp + PIN. Akun nonaktif tidak bisa masuk. Setiap Pengurus tercatat dengan namanya sendiri di Riwayat Aktivitas."],
+        ["Akun muncul di tabel dan tercatat di Riwayat Aktivitas."],
+        [("Tidak dapat menonaktifkan akun", "Pengurus Utama terakhir yang aktif tidak dapat dinonaktifkan atau diturunkan levelnya."),
+         ("Nama dan nomor WhatsApp sudah terdaftar", "Dalam satu jenis akun, kombinasi nama + nomor WhatsApp harus unik agar tidak tertukar saat masuk. Pastikan orangnya belum terdaftar, atau bedakan nama."),
+         ("PIN ditolak", "PIN terdiri dari tepat 6 angka dan tidak boleh pola mudah ditebak seperti 123456 atau 111111.")])
+
+
+    def _notif_setelah_beranda(d):
+        """Urutkan agar halaman Notifikasi tepat di bawah Beranda, seperti urutan menu di aplikasi."""
+        hasil = {}
+        for k, v in d.items():
+            if k in ("Notifikasi", "Panduan Penggunaan"):
+                continue
+            hasil[k] = v
+            if k == "Beranda":
+                hasil["Notifikasi"] = d["Notifikasi"]
+                if "Panduan Penggunaan" in d:
+                    hasil["Panduan Penggunaan"] = d["Panduan Penggunaan"]
+        return hasil
+
+
+    PENGURUS, NASABAH, PENGEPUL = (_notif_setelah_beranda(x) for x in (PENGURUS, NASABAH, PENGEPUL))
+    PANDUAN = {"Pengurus": PENGURUS, "Nasabah": NASABAH, "Pengepul": PENGEPUL}
+
+    # judul tampilan untuk halaman yang namanya di menu berbeda dengan judul halaman
+    JUDUL = {("Pengurus", "Beranda"): "Beranda (Ringkasan Dashboard)"}
+
+    # =====================================================================
+    # MULAI CEPAT
+    # =====================================================================
+    MULAI_CEPAT = [
+        ("Masuk ke aplikasi", ["Buka alamat aplikasi.", "Pilih jenis akun: Pengurus, Nasabah, atau Pengepul.", "Isi Nama Lengkap, Nomor WhatsApp, dan PIN (6 angka), lalu klik Masuk. Huruf besar atau kecil pada nama tidak berpengaruh.",
+                               "Jika PIN Anda masih sementara dari Pengurus, aplikasi meminta Anda membuat PIN baru terlebih dahulu.",
+                               "Jenis akun yang dipilih harus sama dengan jenis akun Anda. Jika ada isian yang tidak sesuai, muncul pesan Nama, nomor WhatsApp, atau PIN tidak sesuai. Setelah beberapa kali gagal, masuk ditahan sementara."]),
+        ("Memakai menu", ["Menu ada di panel hijau di sisi kiri. Klik nama menu untuk membuka halamannya.",
+                          "Setelah Anda memilih satu menu, panel menu menutup sendiri supaya layar lebih luas. Klik tombol hijau bergaris tiga (☰) di pojok kiri atas untuk membukanya kembali.",
+                          "Untuk keluar, klik Keluar di bagian bawah panel menu."]),
+        ("Meminta bantuan", ["Klik ikon tanda tanya (?) di bagian atas halaman untuk penjelasan halaman yang sedang dibuka.",
+                             "Buka menu Panduan Penggunaan di panel menu untuk tutorial lengkap seluruh halaman.",
+                             "Menu Panduan Penggunaan juga bisa dibuka lewat tombol di halaman Profil Saya (Nasabah dan Pengepul) atau Pengaturan (Pengurus)."]),
+        ("Notifikasi", ["Menu Notifikasi (di bawah Beranda) menampilkan angka jumlah yang belum dibaca.",
+                        "Klik salah satunya untuk membaca pemberitahuan, lalu klik Buka halaman untuk langsung menuju halaman yang berkaitan.",
+                        "Gunakan Tandai Semua Dibaca untuk membersihkan angka. Riwayat tetap bisa dilihat lewat pilihan Semua riwayat."]),
+        ("Lupa PIN", ["Minta Pengurus mengatur ulang PIN Anda lewat menu Data Pengguna."]),
+    ]
+
+
+    # =====================================================================
+    # PENYAJI
+    # =====================================================================
+    def _daftar(st, items):
+        st.markdown("\n".join(f"- {t}" for t in items))
+
+
+    def _urut(st, items):
+        st.markdown("\n".join(f"{i}. {t}" for i, t in enumerate(items, 1)))
+
+
+    def sajikan(st, g):
+        """Tampilkan satu panduan halaman, dengan urutan bagian yang sama untuk semua halaman."""
+        st.markdown("**1. Fungsi halaman**")
+        st.markdown(g["fungsi"])
+        st.markdown("**2. Siapa yang dapat menggunakan**")
+        st.markdown(g["siapa"])
+        st.markdown("**3. Yang perlu disiapkan**")
+        _daftar(st, g["siapkan"])
+        st.markdown("**4. Penjelasan tombol, kolom, dan informasi**")
+        _daftar(st, [f"**{a}**: {b}" for a, b in g["elemen"]])
+        st.markdown("**5. Langkah-langkah**")
+        _urut(st, g["langkah"])
+        st.markdown("**6. Yang terjadi setelah tombol ditekan**")
+        _daftar(st, g["setelah"])
+        st.markdown("**7. Tanda proses berhasil**")
+        _daftar(st, g["berhasil"])
+        st.markdown("**8. Jika terjadi kendala**")
+        _daftar(st, [f"**{a}**: {b}" for a, b in g["kendala"]])
+        if g.get("catatan"):
+            st.info(g["catatan"])
+
+
+    def sajikan_langkah(st, bagian):
+        """Tampilkan daftar (judul, langkah). Judul berawalan angka dibuat berurutan, selain itu berbutir."""
+        for judul, langkah in bagian:
+            st.markdown(f"**{judul}**")
+            (_urut if judul[:1].isdigit() else _daftar)(st, langkah)
+    return types.SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('__')})
+
+
+panduan = _modul_panduan()
+
 
 SAMA_RATA = getattr(izin, "SAMA_RATA", True)  # tahan terhadap izin.py versi lama: bawaan sama rata
-import impor
-import versi
-import akun
-import penjaga
 st.markdown(tema.CSS, unsafe_allow_html=True)
+st.html(tema.JS_SIDEBAR, unsafe_allow_javascript=True)  # sidebar menutup otomatis setelah menu dipilih
 penjaga.pasang()  # tampilan baca-saja Pemantau (aktif hanya jika S['_baca_saja'])
 
 S = st.session_state
@@ -78,7 +1937,7 @@ DB_PATH = os.environ.get("BANKSAMPAH_DB", os.path.join("data", "banksampah.db"))
 
 def new_db():
     return dict(types=[dict(nama=n, satuan=s, harga=h, aktif=True) for n, s, h in JENIS0], hist=[], users=[], dep=[], wd=[], sales=[], exp=[], seq=0,
-                pembuka=[], audit=[], login_log=[], error_log=[], updates=[], update_seq=0, versi_log=[], wr=[], pengaturan={"wa": ""})
+                pembuka=[], audit=[], login_log=[], error_log=[], updates=[], update_seq=0, versi_log=[], wr=[], salur=[], pengaturan={"wa": ""})
 
 
 # ---------- Nomor Nasabah (penambahan): identitas unik, otomatis, permanen; format NSB-0001 ----------
@@ -184,6 +2043,7 @@ D.setdefault("error_log", [])    # riwayat error aplikasi (untuk pemeliharaan)
 D.setdefault("updates", [])      # informasi Update Terbaru di landing page
 D.setdefault("update_seq", 0)
 D.setdefault("versi_log", [])    # riwayat versi aplikasi yang pernah berjalan pada data ini
+D.setdefault("salur", [])        # penyaluran dana sedekah untuk masjid (v2.2): id, tgl, jumlah, penerima, dep_ids, status
 with ST["lock"]:
     pastikan_nomor(D)  # Nasabah lama otomatis mendapat Nomor Nasabah; yang sudah punya tidak diubah
     if not D["versi_log"] or D["versi_log"][-1]["versi"] != versi.VERSI:
@@ -336,11 +2196,47 @@ def stok():
     return r
 
 
+# ---------- metode transaksi (v2.2): Tabung (nilai masuk saldo), Tunai (dibayar langsung), Sedekah (dana untuk masjid) ----------
+METODE = ("Tabung", "Tunai", "Sedekah")
+METODE_LABEL = {"Tabung": "Tabungan", "Tunai": "Tunai", "Sedekah": "Sedekah"}
+def mlabel(m): return METODE_LABEL.get(m, m)
+def nilai_metode(m, a=None, b=None): return sum(total(d["items"]) for d in ok_dep() if d["metode"] == m and (a is None or inr(d["tgl"], a, b)))
+def salur_aktif(): return [x for x in D["salur"] if x.get("status", "Tercatat") == "Tercatat"]
+def ids_disalurkan(): return {i for x in salur_aktif() for i in x["dep_ids"]}
+def sedekah_semua(a=None, b=None): return [d for d in ok_dep() if d["metode"] == "Sedekah" and (a is None or inr(d["tgl"], a, b))]
+def sedekah_menunggu():
+    ids = ids_disalurkan()
+    return [d for d in sedekah_semua() if d["id"] not in ids]
+def status_sedekah(d): return "Sudah disalurkan" if d["id"] in ids_disalurkan() else "Menunggu penyaluran"
+def status_bayar(d): return "Sudah dibayar" if d.get("bayar") else "Belum dibayar"
+def sedekah_masuk(a=None, b=None): return sum(total(d["items"]) for d in sedekah_semua(a, b))
+def sedekah_tunggu(): return sum(total(d["items"]) for d in sedekah_menunggu())
+def sedekah_disalurkan(a=None, b=None): return sum(x["jumlah"] for x in salur_aktif() if a is None or inr(x["tgl"], a, b))
+def tunai_belum_bayar(a=None, b=None): return [d for d in ok_dep() if d["metode"] == "Tunai" and not d.get("bayar") and (a is None or inr(d["tgl"], a, b))]
+def keterangan_metode(d):
+    if d["metode"] == "Tunai":
+        by = d.get("bayar")
+        return "Sudah dibayar " + tgl(by["tgl"]) if by else "Belum dibayar"
+    if d["metode"] == "Sedekah":
+        return status_sedekah(d) if d["status"] == "Disetujui" else "Dana sedekah (setelah disetujui)"
+    return "Masuk saldo tabungan" if d["status"] == "Disetujui" else "Masuk saldo setelah disetujui"
+def terkunci(d):
+    """Alasan sebuah setoran tidak boleh diedit/dibatalkan sebelum pencatatan terkait dibalik (supaya tidak ada pencatatan ganda/menggantung)."""
+    if d["metode"] == "Tunai" and d.get("bayar"):
+        return "Pembayaran tunai sudah dicatat. Batalkan pencatatan pembayarannya dulu untuk mengubah atau membatalkan setoran ini."
+    if d["metode"] == "Sedekah" and d["id"] in ids_disalurkan():
+        return "Dana sedekah dari setoran ini sudah dicatat disalurkan. Batalkan catatan penyalurannya di menu Dana Sedekah dulu."
+    return None
+
+
 def netkas(a, b):
-    beli = sum(total(d["items"]) for d in ok_dep() if inr(d["tgl"], a, b))
+    """(pembelian, penjualan, pengeluaran, net kas). Pembelian = setoran Tabungan + Tunai yang disetujui.
+    Nilai setoran Sedekah BUKAN pembelian milik bank sampah: dana itu dititipkan untuk masjid, jadi dikurangkan dari net kas
+    (net = penjualan - pembelian - dana sedekah - pengeluaran) dan tidak pernah dianggap keuntungan. Angkanya dipisah lewat sedekah_masuk()."""
+    beli = nilai_metode("Tabung", a, b) + nilai_metode("Tunai", a, b)
     jual = sum(total(s["items"]) for s in aktif_sales() if inr(s["tgl"], a, b))
     out = sum(e["jumlah"] for e in D["exp"] if inr(e["tgl"], a, b))
-    return beli, jual, out, jual - beli - out
+    return beli, jual, out, jual - beli - sedekah_masuk(a, b) - out
 
 
 def tipe(nama): return next(t for t in D["types"] if t["nama"] == nama)
@@ -424,7 +2320,7 @@ def grid(items): return '<div class="grid">' + "".join(kartu(l, v) for l, v in i
 
 DESC = {"Input Setoran": "Catat sampah yang ditimbang. Total dihitung otomatis.", "Kelola Setoran": "Periksa, edit, atau batalkan setoran nasabah.",
         "Nasabah": "Daftar nasabah, saldo, dan riwayat transaksi.", "Penarikan Saldo": "Proses pengajuan penarikan dari nasabah dan catat penarikan langsung.",
-        "Penjualan Pengepul": "Catat hasil timbangan dan harga jual saat pengepul datang.", "Pengeluaran Operasional": "Biaya seperti bensin dan perlengkapan.",
+        "Penjualan Pengepul": "Catat hasil timbangan dan harga jual saat pengepul datang.", "Pengeluaran Operasional": "Biaya seperti bensin dan perlengkapan.", "Dana Sedekah": "Dana sedekah untuk masjid dan riwayat penyalurannya.",
         "Stok Sampah": "Perkiraan sampah yang terkumpul dan belum terjual.", "Jenis Sampah & Harga": "Atur harga beli dan jenis sampah yang diterima.",
         "Data Pengguna": "Daftarkan nasabah, pengepul, dan pengurus.", "Laporan": "Rekap per periode, bisa diunduh dalam CSV.", "Pengaturan": "Status aplikasi, cadangan, dan PIN.",
         "Persetujuan Setoran": "Cocokkan setoranmu dengan hasil timbangan, lalu setujui.", "Riwayat Setoran": "Semua setoran milikmu dan statusnya.",
@@ -515,12 +2411,19 @@ def reset_rows(ctx):
 
 
 # ---------- halaman pengurus ----------
-PERIODE = ["Bulan ini", "Bulan lalu", "30 hari terakhir", "Semua", "Pilih tanggal"]
+PERIODE = ["Hari ini", "Minggu ini", "Bulan ini", "Bulan lalu", "Tahun ini", "30 hari terakhir", "Semua", "Pilih tanggal"]
 
 
 def rentang_periode(nama, kunci):
     """Rentang tanggal (awal, akhir, label) untuk filter periode di halaman rincian."""
     t = hari_ini()
+    if nama == "Hari ini":
+        return t, t, tgl_panjang(t)
+    if nama == "Minggu ini":
+        s0 = t - timedelta(days=t.weekday())
+        return s0, t, f"Minggu ini ({tgl(s0.isoformat())} sampai {tgl(t.isoformat())})"
+    if nama == "Tahun ini":
+        return t.replace(month=1, day=1), t, f"Tahun {t.year}"
     if nama == "Bulan lalu":
         b = t.replace(day=1) - timedelta(days=1)
         return b.replace(day=1), b, f"{BLN[b.month - 1]} {b.year}"
@@ -550,17 +2453,17 @@ def tutup_detail():
     S.pop("detail", None)
 
 
-def kartu_klik(kunci, ikon, judul, nilai, sub, hero=False, ket=""):
+def kartu_klik(kunci, ikon, judul, nilai, sub, hero=False, ket="", tujuan=None):
     """Kartu dashboard yang bisa diklik: tampilan kartu (HTML) ditutupi satu tombol transparan di atasnya."""
     with st.container(key=f"kc_{kunci}"):
         st.markdown(f'<div class="kc{" hero" if hero else ""}"><div class="kt">{ico(ikon)}<span>{judul}</span></div><b>{nilai}</b>'
                     f'<div class="ks">{sub}</div>{f"<div class=ks>{ket}</div>" if ket else ""}<div class="kgo">Lihat rincian &rarr;</div></div>', unsafe_allow_html=True)
-        st.button(f"Lihat rincian: {judul}", key=f"kcb_{kunci}", on_click=buka_detail, args=(kunci,))
+        st.button(f"Lihat rincian: {judul}", key=f"kcb_{kunci}", on_click=buka_detail, args=(tujuan or kunci,))
 
 
 def baris_setoran(rows):
-    return pd.DataFrame([{"Tanggal": tgl(d["tgl"]), "Nomor ID": no_nsb(d["email"]) or "-", "Nama Nasabah": d["nama"], "Metode": d["metode"],
-                          "Nilai": rp(total(d["items"])), "No. setoran": f"#{d['id']}"} for d in sorted(rows, key=lambda x: (x["tgl"], x["id"]), reverse=True)])
+    return pd.DataFrame([{"Tanggal": tgl(d["tgl"]), "Nomor ID": no_nsb(d["email"]) or "-", "Nama Nasabah": d["nama"], "Metode": mlabel(d["metode"]),
+                          "Nilai": rp(total(d["items"])), "Keterangan": keterangan_metode(d), "No. setoran": f"#{d['id']}"} for d in sorted(rows, key=lambda x: (x["tgl"], x["id"]), reverse=True)])
 
 
 def jenis_ringkas(items):
@@ -569,11 +2472,16 @@ def jenis_ringkas(items):
 
 def pg_detail(k):
     pengurus_keu = izin.boleh_keuangan(CU)
-    if k in ("net", "jual", "keluar") and not pengurus_keu:
+    if k in ("net", "jual", "keluar", "sedekah", "tunai_belum") and not pengurus_keu:
         return tutup_detail()
-    judul = {"net": "Net Kas", "beli": "Pembelian dari Nasabah", "jual": "Penjualan ke Pengepul", "keluar": "Pengeluaran Operasional",
+    judul = {"beli_tab": "Pembelian Tabungan", "beli_tunai": "Pembelian Tunai", "sedekah": "Dana Sedekah untuk Masjid", "tunai_belum": "Pembayaran Tunai Belum Dibayar",
+             "net": "Net Kas", "beli": "Pembelian dari Nasabah", "jual": "Penjualan ke Pengepul", "keluar": "Pengeluaran Operasional",
              "setoran": "Setoran yang Disetujui", "menunggu": "Setoran Menunggu Persetujuan", "nasabah": "Nasabah Terdaftar"}[k]
-    ket = {"net": "Penjualan dikurangi pembelian dan pengeluaran, beserta transaksi yang membentuknya.",
+    ket = {"beli_tab": "Setoran metode Tabungan yang sudah disetujui. Nilainya masuk ke saldo tabungan Nasabah.",
+           "beli_tunai": "Setoran metode Tunai yang sudah disetujui. Dibayar langsung ke Nasabah dan tidak menambah saldo tabungan.",
+           "sedekah": "Nilai sampah yang disedekahkan untuk masjid. Dicatat terpisah dan bukan bagian dari kas operasional.",
+           "tunai_belum": "Setoran Tunai yang sudah disetujui tetapi pembayarannya ke Nasabah belum dicatat.",
+           "net": "Penjualan dikurangi pembelian, dana sedekah, dan pengeluaran, beserta transaksi yang membentuknya.",
            "beli": "Setoran Nasabah yang sudah disetujui. Setoran yang masih menunggu persetujuan tidak dihitung.",
            "jual": "Penjualan sampah kepada Pengepul yang masih berstatus Aktif.",
            "keluar": "Biaya operasional yang dicatat Pengurus.",
@@ -582,7 +2490,7 @@ def pg_detail(k):
            "nasabah": "Daftar Nasabah yang aktif beserta Nomor ID dan saldonya."}[k]
     with st.container(key="detailbar"):
         st.button("Kembali ke Beranda", icon=":material/arrow_back:", key="detail_kembali", on_click=tutup_detail)
-    if k in ("menunggu", "nasabah"):
+    if k in ("menunggu", "nasabah", "tunai_belum"):
         head(judul, ket, "Data saat ini")
         a = b = None
     else:
@@ -592,11 +2500,13 @@ def pg_detail(k):
         beli, jual, out, net = netkas(a, b)
         st.markdown('<div class="rumus">'
                     f'<div class="rw plus"><span>Total penjualan ke Pengepul</span><b>{rp(jual)}</b></div>'
-                    f'<div class="rw min"><span>Total pembelian dari Nasabah</span><b>&minus; {rp(beli)}</b></div>'
+                    f'<div class="rw min"><span>Total pembelian dari Nasabah (Tabungan + Tunai)</span><b>&minus; {rp(beli)}</b></div>'
+                    f'<div class="rw min"><span>Dana sedekah untuk masjid (dititipkan, bukan kas operasional)</span><b>&minus; {rp(sedekah_masuk(a, b))}</b></div>'
                     f'<div class="rw min"><span>Total pengeluaran operasional</span><b>&minus; {rp(out)}</b></div>'
                     f'<div class="rw tot"><span>Net kas</span><b>{rp(net)}</b></div></div>', unsafe_allow_html=True)
-        st.caption("Perhitungan: Net kas = Penjualan − Pembelian − Pengeluaran. Saldo awal Nasabah bukan pembelian sehingga tidak masuk perhitungan ini.")
-        ev = [(d["tgl"], d["id"], "Pembelian dari Nasabah", f'{no_nsb(d["email"]) or "-"} · {d["nama"]} ({d["metode"]})', -total(d["items"])) for d in ok_dep() if inr(d["tgl"], a, b)]
+        st.caption("Perhitungan: Net kas = Penjualan − Pembelian (Tabungan + Tunai) − Dana sedekah − Pengeluaran. Dana sedekah tidak dianggap keuntungan dan tidak bisa dipakai untuk operasional. Saldo awal Nasabah bukan pembelian sehingga tidak masuk perhitungan ini.")
+        ev = [(d["tgl"], d["id"], "Pembelian dari Nasabah", f'{no_nsb(d["email"]) or "-"} · {d["nama"]} ({mlabel(d["metode"])})', -total(d["items"])) for d in ok_dep() if inr(d["tgl"], a, b) and d["metode"] != "Sedekah"]
+        ev += [(d["tgl"], d["id"], "Dana sedekah (masjid)", f'{no_nsb(d["email"]) or "-"} · {d["nama"]} · {status_sedekah(d)}', -total(d["items"])) for d in sedekah_semua(a, b)]
         ev += [(s["tgl"], s["id"], "Penjualan ke Pengepul", f'{s["pengepul"]} · {jenis_ringkas(s["items"])}', total(s["items"])) for s in aktif_sales() if inr(s["tgl"], a, b)]
         ev += [(e["tgl"], e["id"], "Pengeluaran", f'{e["kategori"]} · {e["deskripsi"] or "-"}', -e["jumlah"]) for e in D["exp"] if inr(e["tgl"], a, b)]
         st.markdown('<div class="sec"><b>Transaksi yang membentuk angka ini</b></div>', unsafe_allow_html=True)
@@ -604,10 +2514,40 @@ def pg_detail(k):
             st.dataframe(pd.DataFrame([{"Tanggal": tgl(x[0]), "Jenis": x[2], "Keterangan": x[3], "Nilai": ("+" if x[4] > 0 else "−") + rp(abs(x[4]))} for x in sorted(ev, key=lambda x: (x[0], x[1]), reverse=True)]), hide_index=True, width="stretch")
         else:
             st.markdown(f'<div class="es">{ico("receipt")}<b>Belum ada transaksi pada periode ini</b><p>Net kas Rp0 karena belum ada pembelian, penjualan, atau pengeluaran yang tercatat.</p></div>', unsafe_allow_html=True)
-    elif k in ("beli", "setoran"):
-        rows = [d for d in ok_dep() if inr(d["tgl"], a, b)]
+    elif k == "sedekah":
+        rows = sedekah_semua(a, b)
+        sl = [x for x in salur_aktif() if inr(x["tgl"], a, b)]
+        st.markdown(grid([("Dana sedekah masuk (periode ini)", rp(sedekah_masuk(a, b))), ("Sudah disalurkan (periode ini)", rp(sedekah_disalurkan(a, b))),
+                          ("Belum disalurkan (semua waktu)", rp(sedekah_tunggu()))]), unsafe_allow_html=True)
+        if izin.boleh_halaman(CU, "Dana Sedekah"):
+            st.button("Buka Dana Sedekah", icon=":material/volunteer_activism:", key="dt_sedekah", type="primary", on_click=go, args=("Dana Sedekah",))
+        st.markdown('<div class="sec"><b>Setoran sedekah pada periode ini</b></div>', unsafe_allow_html=True)
+        if rows:
+            df = baris_setoran(rows)
+            df["Status"] = [status_sedekah(d) for d in sorted(rows, key=lambda x: (x["tgl"], x["id"]), reverse=True)]
+            st.dataframe(df, hide_index=True, width="stretch")
+        else:
+            st.markdown(f'<div class="es">{ico("receipt")}<b>Belum ada dana sedekah pada periode ini</b><p>Dana muncul di sini setelah setoran bermetode Sedekah disetujui.</p></div>', unsafe_allow_html=True)
+        st.markdown('<div class="sec"><b>Penyaluran kepada masjid pada periode ini</b></div>', unsafe_allow_html=True)
+        if sl:
+            st.dataframe(pd.DataFrame([{"Tanggal": tgl(x["tgl"]), "Penerima": x["penerima"], "Nominal": rp(x["jumlah"]), "Jumlah setoran": len(x["dep_ids"]), "Dicatat oleh": x["oleh"]} for x in sorted(sl, key=lambda x: (x["tgl"], x["id"]), reverse=True)]), hide_index=True, width="stretch")
+        else:
+            st.caption("Belum ada penyaluran pada periode ini.")
+    elif k == "tunai_belum":
+        rows = tunai_belum_bayar()
+        st.markdown(grid([("Setoran belum dibayar", len(rows)), ("Nilai belum dibayar", rp(sum(total(d["items"]) for d in rows)))]), unsafe_allow_html=True)
+        if rows and izin.boleh_halaman(CU, "Kelola Setoran"):
+            st.button("Buka Kelola Setoran", icon=":material/receipt_long:", key="dt_kelola_tunai", type="primary", on_click=go, args=("Kelola Setoran",))
+        if rows:
+            st.dataframe(baris_setoran(rows), hide_index=True, width="stretch")
+        else:
+            st.markdown(f'<div class="es">{ico("check")}<b>Semua pembayaran tunai sudah dicatat</b><p>Tidak ada setoran Tunai yang menunggu pembayaran.</p></div>', unsafe_allow_html=True)
+    elif k in ("beli", "beli_tab", "beli_tunai", "setoran"):
+        mf = {"beli_tab": ("Tabung",), "beli_tunai": ("Tunai",), "beli": ("Tabung", "Tunai")}.get(k, METODE)
+        rows = [d for d in ok_dep() if inr(d["tgl"], a, b) and d["metode"] in mf]
         menunggu = len([d for d in D["dep"] if d["status"] == "Menunggu" and inr(d["tgl"], a, b)])
-        st.markdown(grid([("Total pembelian dari Nasabah", rp(sum(total(d["items"]) for d in rows))), ("Jumlah setoran disetujui", len(rows)), ("Jumlah Nasabah", len({d["email"] for d in rows}))]), unsafe_allow_html=True)
+        st.markdown(grid([("Total nilai" if k == "setoran" else "Total pembelian dari Nasabah", rp(sum(total(d["items"]) for d in rows))), ("Jumlah setoran disetujui", len(rows)), ("Jumlah Nasabah", len({d["email"] for d in rows}))]
+                          + ([("Tabungan / Tunai / Sedekah", " / ".join(rp(sum(total(d["items"]) for d in rows if d["metode"] == m)) for m in METODE))] if k == "setoran" else [])), unsafe_allow_html=True)
         if menunggu:
             st.caption(f"{menunggu} setoran pada periode ini masih menunggu persetujuan dan belum dihitung.")
         st.markdown('<div class="sec"><b>Rincian transaksi pembelian</b></div>', unsafe_allow_html=True)
@@ -686,8 +2626,8 @@ def pg_beranda():
     def lalu(v): return f"Bulan lalu {rp(v)}" if ada_lalu else ""
     kartu_kas = []
     if keu:
-        kartu_kas.append(("net", "wallet", "Net Kas Bulan Ini", rp(net), "Penjualan − Pembelian − Pengeluaran", True, lalu(pnet)))
-    kartu_kas.append(("beli", "bag", "Pembelian dari Nasabah", rp(beli), f"{len(ok_b)} setoran disetujui", False, lalu(pbeli)))
+        kartu_kas.append(("net", "wallet", "Net Kas Bulan Ini", rp(net), "Penjualan − Pembelian − Sedekah − Pengeluaran", True, lalu(pnet)))
+    kartu_kas.append(("beli", "bag", "Pembelian dari Nasabah", rp(beli), f"{len([x for x in ok_b if x['metode'] != 'Sedekah'])} setoran Tabungan dan Tunai", False, lalu(pbeli)))
     if keu:
         kartu_kas.append(("jual", "truck", "Penjualan ke Pengepul", rp(jual), f"{nj} penjualan", False, lalu(pjual)))
         kartu_kas.append(("keluar", "receipt", "Pengeluaran Operasional", rp(out), f"{nk} catatan", False, lalu(pout)))
@@ -695,9 +2635,25 @@ def pg_beranda():
         for kk, ik, jd, nl, sb, hr, kt in kartu_kas:
             kartu_klik(kk, ik, jd, nl, sb, hr, kt)
     st.caption("Klik salah satu kartu untuk melihat rincian transaksinya.")
+    st.markdown('<div class="sec"><b>Metode Transaksi Bulan Ini</b></div>', unsafe_allow_html=True)
+    tb, tt = [x for x in ok_b if x["metode"] == "Tabung"], [x for x in ok_b if x["metode"] == "Tunai"]
+    bb = tunai_belum_bayar()
+    with st.container(key="kcg3m"):
+        kartu_klik("beli_tab", "bag", "Pembelian Tabungan", rp(nilai_metode("Tabung", a, t)), f"{len(tb)} setoran masuk saldo tabungan")
+        kartu_klik("beli_tunai", "wallet", "Pembelian Tunai", rp(nilai_metode("Tunai", a, t)), f"{len(tt)} setoran dibayar langsung")
+        kartu_klik("saldo_nsb", "users", "Saldo Tabungan Nasabah", rp(sum(saldo(u["email"]) for u in nasabah_aktif())), "total saldo seluruh Nasabah aktif", tujuan="nasabah")
+    if keu:
+        st.markdown('<div class="sec"><b>Dana Sedekah untuk Masjid</b> <small>(terpisah dari kas operasional)</small></div>', unsafe_allow_html=True)
+        with st.container(key="kcg3s"):
+            kartu_klik("sed_masuk", "receipt", "Nilai Sampah Disedekahkan", rp(sedekah_masuk(a, t)), f"{len(sedekah_semua(a, t))} setoran bulan ini", tujuan="sedekah")
+            kartu_klik("sed_tunggu", "clock", "Belum Disalurkan", rp(sedekah_tunggu()), f"{len(sedekah_menunggu())} setoran, semua waktu", False, "Berstatus Menunggu penyaluran", tujuan="sedekah")
+            kartu_klik("sed_salur", "check", "Sudah Disalurkan", rp(sedekah_disalurkan(a, t)), "penyaluran bulan ini", tujuan="sedekah")
+        if bb:
+            st.caption(f"Ada {len(bb)} setoran Tunai senilai {rp(sum(total(x['items']) for x in bb))} yang pembayarannya belum dicatat.")
+            st.button("Lihat pembayaran tunai yang belum dicatat", key="lihat_tunai_belum", on_click=buka_detail, args=("tunai_belum",))
     wait = [x for x in D["dep"] if x["status"] == "Menunggu"]
     st.markdown('<div class="sec"><b>Operasional</b></div>', unsafe_allow_html=True)
-    with st.container(key="kcg3"):
+    with st.container(key="kcg3o"):
         kartu_klik("setoran", "check", "Setoran bulan ini", len(ok_b), "disetujui bulan ini")
         kartu_klik("menunggu", "clock", "Menunggu persetujuan", len(wait), "perlu tindakan" if wait else "tidak ada yang menunggu")
         kartu_klik("nasabah", "users", "Nasabah terdaftar", len(nasabah_aktif()), "akun Nasabah aktif")
@@ -707,7 +2663,7 @@ def pg_beranda():
     rows = [x for x in ok_dep() if inr(x["tgl"], d1, t)]
     kg = [(x["tgl"], i["jenis"], i["jml"]) for x in rows for i in x["items"] if i["satuan"] == "kg"]
     if kg:
-        LAY = dict(paper_bgcolor="#fff", plot_bgcolor="#fff", height=300, margin=dict(t=44, b=10, l=10, r=10), showlegend=False,
+        LAY = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=300, margin=dict(t=44, b=10, l=10, r=10), showlegend=False,
                    font=dict(family="Plus Jakarta Sans", size=12, color="#1D3226"), title_font_size=13)
         df = pd.DataFrame(kg, columns=["Tanggal", "Jenis", "Kg"])
         h = df.groupby("Tanggal", as_index=False)["Kg"].sum()
@@ -754,7 +2710,13 @@ def pg_beranda():
             st.markdown('<div class="empty">Tidak ada setoran yang menunggu persetujuan.</div>', unsafe_allow_html=True)
 
 
-def simpan_setoran(u, items, metode, langsung):
+def catat_bayar(d, tanggal):
+    """Catat pembayaran tunai kepada nasabah. Nominal selalu sama dengan total setoran. Tidak menyentuh saldo tabungan."""
+    d["bayar"] = dict(tgl=tanggal.isoformat(), jumlah=total(d["items"]), oleh=CU["nama"], waktu=now())
+    catat(d, f"Pembayaran tunai {rp(d['bayar']['jumlah'])} kepada nasabah dicatat oleh {CU['nama']} (tanggal {tgl(d['bayar']['tgl'])})")
+
+
+def simpan_setoran(u, items, metode, langsung, tgl_bayar=None):
     d = dict(id=nid(), tgl=hari_ini().isoformat(), email=u["email"], nama=u["nama"], metode=metode, items=items,
              status="Disetujui" if langsung else "Menunggu", sold=None, ver=1, log=[], oleh=CU["nama"], tok=S.tok)
     catat(d, f"Dibuat oleh {CU['nama']}")
@@ -762,8 +2724,10 @@ def simpan_setoran(u, items, metode, langsung):
         d["disetujui_oleh"] = f"{CU['nama']} (konfirmasi langsung nasabah di lokasi)"
         d["disetujui_pada"] = now()
         catat(d, "Disetujui: nasabah menyetujui di lokasi, dicatat pengurus")
+        if metode == "Tunai" and tgl_bayar:
+            catat_bayar(d, tgl_bayar)
     D["dep"].append(d)
-    audit("Input setoran", f"#{d['id']} · {nm_no(u['email'], u['nama'])} · {rp(total(items))} · {metode} · " + ("disetujui di lokasi" if langsung else "menunggu persetujuan nasabah"))
+    audit("Input setoran", f"#{d['id']} · {nm_no(u['email'], u['nama'])} · {rp(total(items))} · {mlabel(metode)} · " + ("disetujui di lokasi" if langsung else "menunggu persetujuan nasabah"))
     return d
 
 
@@ -772,12 +2736,14 @@ def pg_input():
     S.setdefault("tok", secrets.token_hex(8))
     d = next((x for x in D["dep"] if x["id"] == S.get("terakhir")), None)
     if d:
-        st.success(f"Transaksi #{d['id']} tersimpan: {nm_no(d['email'], d['nama'])} · {rp(total(d['items']))} · {d['metode']} · {d['status']}")
+        st.success(f"Transaksi #{d['id']} tersimpan: {nm_no(d['email'], d['nama'])} · {rp(total(d['items']))} · {mlabel(d['metode'])} · {d['status']}")
         st.dataframe(tabel_items(d["items"]), hide_index=True, width="stretch")
         if d["status"] == "Menunggu":
             st.info("Menunggu persetujuan nasabah lewat akunnya. Saldo dan stok belum bertambah.")
         else:
             st.caption(f"Disetujui oleh {d['disetujui_oleh']} pada {wkt(d['disetujui_pada'])}.")
+        st.caption("Pencatatan: " + keterangan_metode(d) + ". " + {"Tabung": "Saldo tabungan nasabah bertambah.", "Tunai": "Saldo tabungan tidak bertambah.",
+                                                                   "Sedekah": "Dicatat sebagai dana sedekah untuk masjid. Saldo tabungan tidak bertambah."}[d["metode"]])
         if st.button("Selesaikan & Input Nasabah Berikutnya", type="primary"):
             S.terakhir = None
             S.tok = secrets.token_hex(8)
@@ -789,7 +2755,10 @@ def pg_input():
         st.info("Belum ada nasabah. Buat akun nasabah di menu Data Pengguna.")
         return
     em_pilih = st.selectbox("Nasabah yang dilayani", [u["email"] for u in nas], format_func=lambda e: label_nsb(next(u for u in nas if u["email"] == e)))
-    metode = st.radio("Metode", ["Tabung", "Tunai"], horizontal=True)
+    metode = st.radio("Metode transaksi", list(METODE), horizontal=True, format_func=mlabel, key="metode_input")
+    st.info({"Tabung": "**Tabungan**: nilai sampah masuk ke saldo tabungan nasabah setelah setoran disetujui.",
+             "Tunai": "**Tunai**: nilai sampah dibayar langsung kepada nasabah. Saldo tabungan tidak bertambah.",
+             "Sedekah": "**Sedekah**: nilai sampah dicatat sebagai dana sedekah untuk masjid. Nasabah tidak menerima uang dan saldo tabungan tidak bertambah. Dana ini dicatat terpisah dari kas operasional."}[metode])
     st.markdown("**Rincian sampah**")
     items, ok = form_rows("new")
     st.markdown(f'<div class="net"><span>Total setoran</span><b>{rp(total(items))}</b></div>', unsafe_allow_html=True)
@@ -797,9 +2766,19 @@ def pg_input():
     cara = st.radio("Persetujuan nasabah", ["Nasabah setuju di lokasi", "Nasabah setuju lewat akunnya"], horizontal=True)
     langsung = cara == "Nasabah setuju di lokasi"
     setuju = st.checkbox("Rincian sudah ditunjukkan dan nasabah menyatakan setuju") if langsung else True
-    if st.button("Simpan & Setujui" if langsung else "Simpan & Kirim ke Nasabah", type="primary", disabled=not ok or not setuju):
+    bayar_sekarang, tgl_bayar = False, hari_ini()
+    if metode == "Tunai":
+        if langsung:
+            bayar_sekarang = st.checkbox(f"Uang {rp(total(items))} sudah diserahkan kepada nasabah", key="bayar_sekarang")
+            if bayar_sekarang:
+                tgl_bayar = st.date_input("Tanggal pembayaran", hari_ini(), max_value=hari_ini(), format="DD/MM/YYYY", key="tgl_bayar_input")
+            else:
+                st.caption("Status pembayaran: Belum dibayar. Dapat dicatat kemudian di menu Kelola Setoran.")
+        else:
+            st.caption("Pembayaran tunai dicatat di menu Kelola Setoran setelah nasabah menyetujui setoran.")
+    if st.button("Simpan & Setujui" if langsung else "Simpan & Kirim ke Nasabah", type="primary", disabled=not ok or not setuju or total(items) <= 0):
         dup = next((x for x in D["dep"] if x.get("tok") == S.tok), None)
-        S.terakhir = dup["id"] if dup else simpan_setoran(next(u for u in nas if u["email"] == em_pilih), items, metode, langsung)["id"]
+        S.terakhir = dup["id"] if dup else simpan_setoran(next(u for u in nas if u["email"] == em_pilih), items, metode, langsung, tgl_bayar if bayar_sekarang else None)["id"]
         st.rerun()
 
 
@@ -809,13 +2788,16 @@ def pg_kelola():
     if eid:
         d = next(x for x in D["dep"] if x["id"] == eid)
         st.subheader(f"Edit setoran {nm_no(d['email'], d['nama'])} · {tgl(d['tgl'])}")
+        metode_baru = st.radio("Metode transaksi", list(METODE), horizontal=True, format_func=mlabel, index=METODE.index(d["metode"]) if d["metode"] in METODE else 0, key=f"em{eid}")
         items, ok = form_rows(f"e{eid}", d)
         st.markdown(f'<div class="net"><span>Total baru</span><b>{rp(total(items))}</b></div>', unsafe_allow_html=True)
         a, b, _ = st.columns([2, 1, 3])
         if a.button("Simpan perubahan", type="primary", disabled=not ok):
-            d["items"], d["status"], d["ver"] = items, "Menunggu", d["ver"] + 1
+            if metode_baru != d["metode"]:
+                catat(d, f"Metode diubah dari {mlabel(d['metode'])} ke {mlabel(metode_baru)} oleh {CU['nama']}")
+            d["items"], d["status"], d["ver"], d["metode"] = items, "Menunggu", d["ver"] + 1, metode_baru
             catat(d, f"Diedit oleh {CU['nama']}, menunggu persetujuan ulang")
-            audit("Edit setoran", f"#{d['id']} · {nm_no(d['email'], d['nama'])} · total baru {rp(total(items))}, menunggu persetujuan ulang")
+            audit("Edit setoran", f"#{d['id']} · {nm_no(d['email'], d['nama'])} · {mlabel(d['metode'])} · total baru {rp(total(items))}, menunggu persetujuan ulang")
             reset_rows(f"e{eid}")
             S.edit_id = None
             st.rerun()
@@ -824,16 +2806,34 @@ def pg_kelola():
             S.edit_id = None
             st.rerun()
         return
-    f = st.selectbox("Status", ["Semua", "Menunggu", "Disetujui", "Dibatalkan"])
-    data = [d for d in reversed(D["dep"]) if f == "Semua" or d["status"] == f]
+    c1, c2 = st.columns(2)
+    f = c1.selectbox("Status", ["Semua", "Menunggu", "Disetujui", "Dibatalkan"])
+    fm = c2.selectbox("Metode", ["Semua"] + list(METODE), format_func=lambda m: "Semua" if m == "Semua" else mlabel(m))
+    data = [d for d in reversed(D["dep"]) if (f == "Semua" or d["status"] == f) and (fm == "Semua" or d["metode"] == fm)]
     if not data:
         st.info("Belum ada setoran.")
     for d in data:
-        with st.expander(f'{tgl(d["tgl"])} · {nm_no(d["email"], d["nama"])} · {rp(total(d["items"]))} · {d["metode"]} · {d["status"]}'):
-            st.markdown(pill(d["status"]) + f' versi {d["ver"]}', unsafe_allow_html=True)
+        with st.expander(f'{tgl(d["tgl"])} · {nm_no(d["email"], d["nama"])} · {rp(total(d["items"]))} · {mlabel(d["metode"])} · {d["status"]}'):
+            st.markdown(pill(d["status"]) + f' versi {d["ver"]} · {keterangan_metode(d)}', unsafe_allow_html=True)
             st.dataframe(tabel_items(d["items"]), hide_index=True, width="stretch")
+            if d["status"] == "Disetujui" and d["metode"] == "Tunai":
+                if d.get("bayar"):
+                    st.caption(f"Dibayar {rp(d['bayar']['jumlah'])} pada {tgl(d['bayar']['tgl'])} (dicatat {d['bayar']['oleh']}).")
+                    if tombol_konfirmasi("Batalkan catatan pembayaran", f"bbayar{d['id']}", f"Catatan pembayaran {rp(d['bayar']['jumlah'])} akan dihapus dan status kembali Belum dibayar. Lakukan ini hanya jika uangnya belum benar-benar diserahkan atau salah catat.", "Ya, batalkan catatan"):
+                        catat(d, f"Catatan pembayaran tunai dibatalkan oleh {CU['nama']}")
+                        audit("Batalkan catatan pembayaran tunai", f"#{d['id']} · {nm_no(d['email'], d['nama'])} · {rp(d['bayar']['jumlah'])}")
+                        d["bayar"] = None
+                        st.rerun()
+                else:
+                    tb = st.date_input("Tanggal pembayaran", hari_ini(), max_value=hari_ini(), format="DD/MM/YYYY", key=f"tb{d['id']}")
+                    if st.button(f"Catat sudah dibayar {rp(total(d['items']))}", key=f"cb{d['id']}", type="primary"):
+                        catat_bayar(d, tb)
+                        audit("Pembayaran tunai ke nasabah", f"#{d['id']} · {nm_no(d['email'], d['nama'])} · {rp(total(d['items']))} · tanggal {tgl(tb.isoformat())}")
+                        st.rerun()
             if d["sold"]:
                 st.caption("Sudah masuk penjualan, batalkan penjualannya dulu untuk mengubah setoran ini.")
+            elif d["status"] != "Dibatalkan" and terkunci(d):
+                st.caption(terkunci(d))
             elif d["status"] != "Dibatalkan":
                 a, b, _ = st.columns([1, 1, 3])
                 if a.button("Edit", key=f"e{d['id']}"):
@@ -862,8 +2862,10 @@ def pg_nasabah():
     st.dataframe(pd.DataFrame([{"Nomor Nasabah": u.get("nomor") or "-", "Nama": u["nama"], "Nomor WhatsApp": tampil_wa(u.get("hp", "")) or "-", "Saldo": rp(saldo(u["email"]))} for u in nas]), hide_index=True, width="stretch")
     em = st.selectbox("Lihat riwayat", [u["email"] for u in nas], format_func=lambda e: label_nsb(next(u for u in nas if u["email"] == e)))
     nm = next(u["nama"] for u in nas if u["email"] == em)
-    st.markdown(kartu(f"Saldo {nm} ({no_nsb(em) or '-'})", rp(saldo(em))), unsafe_allow_html=True)
-    rows = [dict(Tanggal=tgl(d["tgl"]), Jenis="Setoran " + d["metode"], Rp=rp(total(d["items"])), Status=d["status"]) for d in D["dep"] if d["email"] == em]
+    ok_n = [d for d in ok_dep() if d["email"] == em]
+    st.markdown(grid([(f"Saldo tabungan {nm} ({no_nsb(em) or '-'})", rp(saldo(em))), ("Setoran Tunai dibayar", rp(sum(total(d["items"]) for d in ok_n if d["metode"] == "Tunai" and d.get("bayar")))),
+                      ("Sampah disedekahkan", rp(sum(total(d["items"]) for d in ok_n if d["metode"] == "Sedekah")))]), unsafe_allow_html=True)
+    rows = [dict(Tanggal=tgl(d["tgl"]), Jenis="Setoran " + mlabel(d["metode"]), Rp=rp(total(d["items"])), Status=d["status"], Keterangan=keterangan_metode(d)) for d in D["dep"] if d["email"] == em]
     rows += [dict(Tanggal=tgl(w["tgl"]), Jenis="Penarikan", Rp=rp(w["jumlah"]), Status="Selesai") for w in D["wd"] if w["email"] == em]
     rows += [dict(Tanggal=tgl(p["tgl"]), Jenis="Saldo awal", Rp=rp(p["jumlah"]), Status="Tercatat") for p in D["pembuka"] if p["email"] == em]
     if rows:
@@ -1079,6 +3081,72 @@ def pg_tarik():
     else:
         st.caption("Belum ada penarikan.")
 
+def _pilih_semua_sedekah():
+    S["salur_pilih"] = [d["id"] for d in sedekah_menunggu()]
+
+
+def pg_sedekah():
+    head("Dana Sedekah", "Dana dari sampah yang disedekahkan untuk masjid. Dicatat terpisah dari kas operasional dan tidak bisa dipakai untuk kebutuhan operasional.")
+    masuk, tunggu, salur = sedekah_masuk(), sedekah_tunggu(), sedekah_disalurkan()
+    st.markdown(grid([("Total dana sedekah masuk", rp(masuk)), ("Menunggu penyaluran", rp(tunggu)), ("Sudah disalurkan", rp(salur))]), unsafe_allow_html=True)
+    st.caption("Angka dihitung dari setoran bermetode Sedekah yang sudah disetujui dan dari catatan penyaluran. Tidak ikut dalam saldo tabungan Nasabah maupun kas operasional.")
+    st.markdown('<div class="sec"><b>Catat penyaluran kepada masjid</b></div>', unsafe_allow_html=True)
+    pend = sedekah_menunggu()
+    if not pend:
+        st.markdown(f'<div class="es">{ico("check")}<b>Tidak ada dana yang menunggu penyaluran</b><p>Dana muncul di sini setelah setoran bermetode Sedekah disetujui.</p></div>', unsafe_allow_html=True)
+    else:
+        st.session_state.setdefault("salur_pilih", [])
+        S["salur_pilih"] = [i for i in S["salur_pilih"] if i in {d["id"] for d in pend}]
+        st.multiselect("Setoran sedekah yang disalurkan", [d["id"] for d in pend], key="salur_pilih", placeholder="Pilih satu atau beberapa setoran",
+                       format_func=lambda i: next(f'#{d["id"]} · {tgl(d["tgl"])} · {nm_no(d["email"], d["nama"])} · {rp(total(d["items"]))}' for d in pend if d["id"] == i))
+        st.button("Pilih semua yang menunggu", key="salur_semua", on_click=_pilih_semua_sedekah)
+        pilih = [d for d in pend if d["id"] in S["salur_pilih"]]
+        nominal = sum(total(d["items"]) for d in pilih)
+        c1, c2 = st.columns(2)
+        tg = c1.date_input("Tanggal penyaluran", hari_ini(), max_value=hari_ini(), format="DD/MM/YYYY", key="salur_tgl")
+        pen = c2.text_input("Nama masjid penerima", value="Masjid", key="salur_penerima").strip()
+        cat = st.text_input("Catatan (opsional)", key="salur_catatan", max_chars=200).strip()
+        st.markdown(f'<div class="net"><span>Nominal yang disalurkan</span><b>{rp(nominal)}</b></div>', unsafe_allow_html=True)
+        st.caption("Nominal sama dengan jumlah nilai setoran yang dipilih, agar setiap rupiah dana sedekah dapat ditelusuri.")
+        st.write("")
+        if tombol_konfirmasi("Catat penyaluran", "salur", f"Dana {rp(nominal)} dari {len(pilih)} setoran akan dicatat sudah disalurkan kepada {pen or 'masjid'} pada {tgl(tg.isoformat())}.", "Ya, catat penyaluran", tipe="primary",
+                             disabled=not pilih or not pen):
+            ids = {d["id"] for d in sedekah_menunggu()}
+            if not pilih or not {d["id"] for d in pilih} <= ids:  # cegah pencatatan ganda (mis. dobel klik atau sesi lain sudah mencatat)
+                st.error("Sebagian setoran yang dipilih sudah tercatat disalurkan. Muat ulang halaman ini.")
+            else:
+                sid = nid()
+                D["salur"].append(dict(id=sid, tgl=tg.isoformat(), jumlah=nominal, penerima=pen, catatan=cat, dep_ids=[d["id"] for d in pilih], oleh=CU["nama"], waktu=now(), status="Tercatat"))
+                audit("Penyaluran dana sedekah", f"#{sid} · {rp(nominal)} kepada {pen} · {len(pilih)} setoran · tanggal {tgl(tg.isoformat())}")
+                st.rerun()  # pilihan dikosongkan otomatis karena setoran tadi tidak lagi berstatus menunggu
+    st.markdown('<div class="sec"><b>Riwayat penyaluran</b></div>', unsafe_allow_html=True)
+    riw = sorted(D["salur"], key=lambda x: x["id"], reverse=True)
+    if not riw:
+        st.caption("Belum ada penyaluran yang dicatat.")
+    for x in riw:
+        batal = x.get("status") == "Dibatalkan"
+        with st.expander(f'#{x["id"]} · {tgl(x["tgl"])} · {rp(x["jumlah"])} · {x["penerima"]}' + (" · DIBATALKAN" if batal else "")):
+            st.markdown(pill("Dibatalkan" if batal else "Sudah disalurkan") + f' dicatat oleh {html.escape(x["oleh"])} pada {wkt(x["waktu"])}', unsafe_allow_html=True)
+            if x.get("catatan"):
+                st.caption("Catatan: " + x["catatan"])
+            dd = {d["id"]: d for d in D["dep"]}
+            st.dataframe(pd.DataFrame([{"No. setoran": f"#{i}", "Tanggal": tgl(dd[i]["tgl"]), "Nasabah": nm_no(dd[i]["email"], dd[i]["nama"]), "Nilai": rp(total(dd[i]["items"]))} for i in x["dep_ids"] if i in dd]), hide_index=True, width="stretch")
+            if batal:
+                st.caption(f'Dibatalkan oleh {x.get("batal_oleh", "-")} pada {wkt(x.get("batal_waktu", x["waktu"]))}. Dana kembali berstatus Menunggu penyaluran.')
+            elif tombol_konfirmasi("Batalkan catatan ini", f"bsalur{x['id']}", f"Catatan penyaluran {rp(x['jumlah'])} dibatalkan dan dananya kembali berstatus Menunggu penyaluran. Gunakan hanya jika salah catat.", "Ya, batalkan catatan"):
+                x["status"], x["batal_oleh"], x["batal_waktu"] = "Dibatalkan", CU["nama"], now()
+                audit("Batalkan penyaluran dana sedekah", f"#{x['id']} · {rp(x['jumlah'])}")
+                st.rerun()
+    st.markdown('<div class="sec"><b>Semua setoran sedekah</b></div>', unsafe_allow_html=True)
+    rows = sedekah_semua()
+    if rows:
+        df = baris_setoran(rows)
+        df["Status"] = [status_sedekah(d) for d in sorted(rows, key=lambda x: (x["tgl"], x["id"]), reverse=True)]
+        st.dataframe(df, hide_index=True, width="stretch")
+    else:
+        st.caption("Belum ada setoran sedekah yang disetujui.")
+
+
 def pg_jual():
     head("Penjualan Pengepul")
     pg = [u for u in D["users"] if u["peran"] == "Pengepul" and u["aktif"]]
@@ -1254,7 +3322,7 @@ def ket_login(u):
     if not u.get("aktif"):
         return "Nonaktif"
     if not akun.norm_wa(u.get("hp")):
-        return "Belum bisa masuk: WhatsApp belum diisi"
+        return "Hanya tercatat (tanpa akses masuk)" if u.get("peran") == "Nasabah" and not u.get("pin") else "Belum bisa masuk: WhatsApp belum diisi"
     if not u.get("pin"):
         return "Belum bisa masuk: PIN belum diatur"
     return "Siap masuk" + (" (wajib ganti PIN)" if u.get("wajib_ganti") else "")
@@ -1292,6 +3360,9 @@ def pg_pengguna():
     else:
         st.info("Belum ada akun Nasabah atau Pengepul. Buat akun pertama di bawah ini.")
     st.caption("Nasabah, Pengepul, dan Pengurus masuk dengan Nama Lengkap + Nomor WhatsApp + PIN. Pendaftaran hanya dilakukan di halaman ini oleh Pengurus; PIN tidak pernah ditampilkan di daftar.")
+    if S.get("akun_tercatat"):
+        nama_t, no_t = S.pop("akun_tercatat")
+        st.success(f"{nama_t} tercatat sebagai Nasabah dengan Nomor ID {no_t}. Tanpa nomor WhatsApp dan PIN, Nasabah ini tetap bisa ditimbang dan dicatat transaksinya, tetapi belum bisa masuk ke aplikasi. WhatsApp dan PIN dapat ditambahkan kapan saja lewat Kelola akun.")
     if S.get("pin_tampil"):
         nama_t, wa_t, pin_t, wajib_t = S.pop("pin_tampil")
         st.success(f"PIN untuk {nama_t} ({wa_t}):")
@@ -1299,7 +3370,7 @@ def pg_pengguna():
         st.caption("Catat dan sampaikan secara pribadi sekarang. PIN ini tidak ditampilkan lagi." + (" Pengguna diminta mengganti PIN saat masuk pertama kali." if wajib_t else ""))
     with st.expander("Buat akun baru", expanded=not tampil):
         n = st.text_input("Nama lengkap", max_chars=100, key="ak_nama")
-        hp_in = st.text_input("Nomor WhatsApp (dipakai untuk masuk)", placeholder="mis. 0812xxxxxxxx", max_chars=20, key="ak_hp")
+        hp_in = st.text_input("Nomor WhatsApp (wajib untuk Pengurus dan Pengepul; boleh dikosongkan untuk Nasabah)", placeholder="mis. 0812xxxxxxxx", max_chars=20, key="ak_hp")
         opsi_peran = ["Nasabah", "Pengepul"] + (["Pengurus"] if utama else [])
         p = st.radio("Peran", opsi_peran, horizontal=True, key="ak_peran")
         lv = None
@@ -1309,11 +3380,19 @@ def pg_pengguna():
         saldo_in = 0
         if p == "Nasabah" and izin.boleh_keuangan(CU):
             saldo_in = st.number_input("Saldo awal (Rp, opsional)", min_value=0, step=1000, key="ak_saldo", help="Dicatat sebagai saldo pembuka, bukan setoran sampah. Kosongkan jika Nasabah baru mulai menabung.")
-        pin_ok, pin_salah = _pin_dari_form("ak")
-        wajib = st.checkbox("Minta pengguna mengganti PIN saat masuk pertama kali", value=True, key="ak_wajib")
+        tanpa_wa = p == "Nasabah" and not hp_in.strip()
+        mirip = akun.cocok_tanpa_wa(D["users"], n) if tanpa_wa and akun.rapikan_nama(n) else []
+        if tanpa_wa:
+            st.info("Tanpa nomor WhatsApp, Nasabah hanya dicatat sebagai penerima layanan penimbangan (belum bisa masuk ke aplikasi). Tidak perlu PIN.")
+        pin_ok, pin_salah = ("", "") if tanpa_wa else _pin_dari_form("ak")
+        wajib = st.checkbox("Minta pengguna mengganti PIN saat masuk pertama kali", value=True, key="ak_wajib") if not tanpa_wa else False
+        orang_lain = True
+        if mirip:
+            st.warning("Sudah ada Nasabah tanpa WhatsApp bernama sama: " + ", ".join(u.get("nomor") or "-" for u in mirip) + ". Jika ini orang yang sama, jangan dibuat lagi.")
+            orang_lain = st.checkbox("Ini orang yang berbeda, tetap buat Nasabah baru", key="ak_orang_lain")
         if st.button("Buat akun", type="primary", key="ak_buat"):
             nama_r = akun.rapikan_nama(n)
-            hp, hp_salah = akun.validasi_wa(hp_in)
+            hp, hp_salah = ("", "") if tanpa_wa else akun.validasi_wa(hp_in)
             surel, surel_salah = akun.validasi_surel(sr_in)
             if not nama_r:
                 st.error("Nama lengkap wajib diisi.")
@@ -1323,21 +3402,26 @@ def pg_pengguna():
                 st.error(surel_salah)
             elif p == "Pengurus" and not utama:
                 st.error("Hanya Pengurus Utama yang dapat membuat akun Pengurus.")
+            elif mirip and not orang_lain:
+                st.error("Centang pernyataan bahwa ini orang yang berbeda, atau gunakan Nasabah yang sudah ada.")
             elif akun.identitas_ganda(D["users"], p, nama_r, hp):
                 st.error(f"{p} dengan nama dan nomor WhatsApp yang sama sudah terdaftar. Akun dibedakan oleh kombinasi nama + nomor WhatsApp.")
             elif pin_ok is None:
                 st.error(pin_salah)
             else:
-                pin = pin_ok or akun.pin_acak()
+                pin = "" if tanpa_wa else (pin_ok or akun.pin_acak())
                 em = akun.kunci_baru(p, {u["email"] for u in D["users"]})
-                baru = dict(email=em, nama=nama_r, peran=p, aktif=True, pin=akun.hash_pin(pin), wajib_ganti=wajib, hp=hp, **({"surel": surel} if surel else {}),
+                baru = dict(email=em, nama=nama_r, peran=p, aktif=True, pin=akun.hash_pin(pin) if pin else "", wajib_ganti=bool(wajib and pin), hp=hp, **({"surel": surel} if surel else {}),
                             **({"nomor": nomor_baru(D)} if p == "Nasabah" else {}), **({"level": lv or izin.UTAMA} if p == "Pengurus" else {}))
                 D["users"].append(baru)
                 if saldo_in > 0:
                     catat_pembuka(em, int(saldo_in), "input manual")
                 audit("Buat akun " + p, f"{nama_r} ({tampil_wa(hp)})" + (f" · {baru['nomor']}" if baru.get("nomor") else "") + (f" · {lv}" if lv else "") + (f" · saldo awal {rp(saldo_in)}" if saldo_in else ""))
-                S.pin_tampil = (nama_r, tampil_wa(hp), pin, wajib)
-                for k in ("ak_nama", "ak_hp", "ak_surel", "ak_saldo", "ak_p1", "ak_p2"):
+                if pin:
+                    S.pin_tampil = (nama_r, tampil_wa(hp), pin, wajib)
+                else:
+                    S.akun_tercatat = (nama_r, baru["nomor"])
+                for k in ("ak_nama", "ak_hp", "ak_surel", "ak_saldo", "ak_p1", "ak_p2", "ak_orang_lain"):
                     S.pop(k, None)
                 st.rerun()
     lain = [u["email"] for u in tampil if u["email"] != CU["email"]]
@@ -1382,7 +3466,7 @@ def pg_pengguna():
         sr_b = st.text_input("Email (opsional)", value=akun.surel_tampil(ur), max_chars=120, key=f"es_{em}_{akun.surel_tampil(ur)}")
         if st.button("Simpan perubahan data", key=f"esimpan_{em}"):
             nama_r = akun.rapikan_nama(n_b)
-            hp, hp_salah = akun.validasi_wa(hp_b)
+            hp, hp_salah = ("", "") if ur["peran"] == "Nasabah" and not hp_b.strip() else akun.validasi_wa(hp_b)  # Nasabah boleh tanpa WhatsApp
             surel, surel_salah = akun.validasi_surel(sr_b)
             if not nama_r:
                 st.error("Nama lengkap wajib diisi.")
@@ -1440,14 +3524,22 @@ def cari_any(email): return next(u for u in D["users"] if u["email"] == email)
 
 def lap(kind, a, b):
     if kind == "Pembelian dari nasabah":
-        r = [dict(Tanggal=d["tgl"], Nasabah=d["nama"], Nomor_Nasabah=no_nsb(d["email"]), Metode=d["metode"], Jenis=i["jenis"], Satuan=i["satuan"], Jumlah=i["jml"], Harga=i["harga"], Total=i["jml"] * i["harga"]) for d in ok_dep() if inr(d["tgl"], a, b) for i in d["items"]]
+        r = [dict(Tanggal=d["tgl"], Nasabah=d["nama"], Nomor_Nasabah=no_nsb(d["email"]), Metode=mlabel(d["metode"]), Keterangan=keterangan_metode(d), Jenis=i["jenis"], Satuan=i["satuan"], Jumlah=i["jml"], Harga=i["harga"], Total=i["jml"] * i["harga"]) for d in ok_dep() if inr(d["tgl"], a, b) for i in d["items"]]
     elif kind == "Penjualan ke pengepul":
         r = [dict(Tanggal=s["tgl"], Pengepul=s["pengepul"], Jenis=i["jenis"], Satuan=i["satuan"], Berat=i["jml"], Harga=i["harga"], Jumlah=i["jml"] * i["harga"]) for s in aktif_sales() if inr(s["tgl"], a, b) for i in s["items"]]
     elif kind == "Pengeluaran":
         r = [dict(Tanggal=e["tgl"], Kategori=e["kategori"], Deskripsi=e["deskripsi"], Jumlah=e["jumlah"], Dicatat_oleh=e["oleh"]) for e in D["exp"] if inr(e["tgl"], a, b)]
     elif kind == "Net kas":
         be, ju, ou, ne = netkas(a, b)
-        r = [dict(Komponen="Penjualan ke pengepul", Rupiah=ju), dict(Komponen="Pembelian dari nasabah", Rupiah=be), dict(Komponen="Pengeluaran operasional", Rupiah=ou), dict(Komponen="Net kas", Rupiah=ne)]
+        r = [dict(Komponen="Penjualan ke pengepul", Rupiah=ju), dict(Komponen="Pembelian dari nasabah (Tabungan + Tunai)", Rupiah=be), dict(Komponen="Dana sedekah untuk masjid (bukan kas operasional)", Rupiah=sedekah_masuk(a, b)),
+             dict(Komponen="Pengeluaran operasional", Rupiah=ou), dict(Komponen="Net kas", Rupiah=ne)]
+    elif kind == "Pembayaran tunai":
+        r = [dict(Tanggal=d["tgl"], Nasabah=d["nama"], Nomor_Nasabah=no_nsb(d["email"]), No_setoran=f"#{d['id']}", Nilai=total(d["items"]), Status=status_bayar(d), Tanggal_bayar=(d["bayar"]["tgl"] if d.get("bayar") else ""),
+                  Dibayar=(d["bayar"]["jumlah"] if d.get("bayar") else 0), Dicatat_oleh=(d["bayar"]["oleh"] if d.get("bayar") else "")) for d in ok_dep() if d["metode"] == "Tunai" and inr(d["tgl"], a, b)]
+    elif kind == "Dana sedekah":
+        r = [dict(Tanggal=d["tgl"], Nasabah=d["nama"], Nomor_Nasabah=no_nsb(d["email"]), No_setoran=f"#{d['id']}", Nilai=total(d["items"]), Status=status_sedekah(d)) for d in sedekah_semua(a, b)]
+    elif kind == "Penyaluran sedekah":
+        r = [dict(Tanggal=x["tgl"], No_penyaluran=f"#{x['id']}", Penerima=x["penerima"], Nominal=x["jumlah"], Jumlah_setoran=len(x["dep_ids"]), Status=x.get("status", "Tercatat"), Dicatat_oleh=x["oleh"], Catatan=x.get("catatan", "")) for x in D["salur"] if inr(x["tgl"], a, b)]
     elif kind == "Penarikan saldo":
         r = [dict(Tanggal=w["tgl"], Nasabah=w["nama"], Nomor_Nasabah=no_nsb(w["email"]), Jumlah=w["jumlah"], Diproses_oleh=w["oleh"], Sumber=f"Pengajuan #{w['wr']}" if w.get("wr") else "Langsung") for w in D["wd"] if inr(w["tgl"], a, b)]
     elif kind == "Saldo nasabah":
@@ -1461,10 +3553,10 @@ def lap(kind, a, b):
 
 def pg_laporan():
     head("Laporan")
-    kind = st.selectbox("Jenis laporan", ["Pembelian dari nasabah", "Penjualan ke pengepul", "Pengeluaran", "Net kas", "Penarikan saldo", "Saldo nasabah", "Saldo awal nasabah", "Stok sampah"])
-    p = st.radio("Periode", ["Hari ini", "Bulan ini", "Rentang bebas"], horizontal=True)
+    kind = st.selectbox("Jenis laporan", ["Pembelian dari nasabah", "Penjualan ke pengepul", "Pengeluaran", "Net kas", "Pembayaran tunai", "Dana sedekah", "Penyaluran sedekah", "Penarikan saldo", "Saldo nasabah", "Saldo awal nasabah", "Stok sampah"])
+    p = st.radio("Periode", ["Hari ini", "Minggu ini", "Bulan ini", "Tahun ini", "Rentang bebas"], horizontal=True)
     t = hari_ini()
-    a, b = (t, t) if p == "Hari ini" else (t.replace(day=1), t) if p == "Bulan ini" else (None, None)
+    a, b = {"Hari ini": (t, t), "Minggu ini": (t - timedelta(days=t.weekday()), t), "Bulan ini": (t.replace(day=1), t), "Tahun ini": (t.replace(month=1, day=1), t)}.get(p, (None, None))
     if p == "Rentang bebas":
         r = st.date_input("Dari tanggal sampai tanggal", (t.replace(day=1), t), format="DD/MM/YYYY")
         if len(r) != 2:
@@ -1499,7 +3591,7 @@ def terapkan_import(hasil, perbarui_lama, buat_pin):
             r["bermasalah"] += 1
             r["catatan"].append((h["baris"], label, h["catatan"]))
             continue
-        ada = akun.cocok(D["users"], "Nasabah", h["nama"], h["hp"])  # periksa ulang terhadap data terbaru
+        ada = akun.cari_nasabah(D["users"], h["nama"], h["hp"])  # periksa ulang terhadap data terbaru
         if ada:
             u, e = ada[0], ada[0]["email"]
             if not perbarui_lama:
@@ -1706,7 +3798,6 @@ def pg_update():
 
 
 # ---------- pembersihan data percobaan (logika bersama ada di pembersihan.py) ----------
-import pembersihan
 KATA_PERCOBAAN = pembersihan.KATA_PERCOBAAN
 
 
@@ -1818,9 +3909,15 @@ def setujui(did):
     st.rerun()
 
 
+AKIBAT_METODE = {"Tabung": "Nilai ini masuk ke saldo tabungan Anda setelah setoran disetujui.",
+                 "Tunai": "Dibayar langsung kepada Anda. Tidak menambah saldo tabungan.",
+                 "Sedekah": "Disedekahkan untuk masjid. Anda tidak menerima uang dan saldo tabungan tidak bertambah."}
+
+
 def kartu_trx(d):
-    with st.expander(f'#{d["id"]} · {tgl(d["tgl"])} · {rp(total(d["items"]))} · {d["metode"]} · {d["status"]}'):
-        st.markdown(pill(d["status"]), unsafe_allow_html=True)
+    with st.expander(f'#{d["id"]} · {tgl(d["tgl"])} · {rp(total(d["items"]))} · {mlabel(d["metode"])} · {d["status"]}'):
+        st.markdown(pill(d["status"]) + f" · {keterangan_metode(d)}", unsafe_allow_html=True)
+        st.caption(AKIBAT_METODE.get(d["metode"], ""))
         st.dataframe(tabel_items(d["items"]), hide_index=True, width="stretch")
 
 
@@ -1839,9 +3936,10 @@ def n_beranda():
     st.write("")
     sa = saldo_awal(CU["email"])
     st.markdown(grid([("Sampah disetorkan", f"{fmt(kg)} kg" + (f" + {fmt(pcs)} pcs" if pcs else "")), ("Transaksi disetujui", len(ok)),
-                      ("Total pernah ditarik", rp(sum(w["jumlah"] for w in mine_wd())))] + ([("Saldo awal", rp(sa))] if sa else [])), unsafe_allow_html=True)
+                      ("Total pernah ditarik", rp(sum(w["jumlah"] for w in mine_wd())))] + ([("Saldo awal", rp(sa))] if sa else [])
+                     + [("Dibayar tunai", rp(sum(total(d["items"]) for d in ok if d["metode"] == "Tunai" and d.get("bayar")))), ("Disedekahkan untuk masjid", rp(sum(total(d["items"]) for d in ok if d["metode"] == "Sedekah")))]), unsafe_allow_html=True)
     st.subheader("Aktivitas terbaru")
-    ev = [(d["tgl"], f"Setoran {d['metode']} {rp(total(d['items']))} · {d['status']}") for d in mine() if d["status"] != "Dibatalkan"]
+    ev = [(d["tgl"], f"Setoran {mlabel(d['metode'])} {rp(total(d['items']))} · {d['status']}") for d in mine() if d["status"] != "Dibatalkan"]
     ev += [(w["tgl"], f"Penarikan {rp(w['jumlah'])}") for w in mine_wd()]
     for tg, tx in sorted(ev, reverse=True)[:5]:
         st.markdown(f"**{tgl(tg)}** · {tx}")
@@ -1856,8 +3954,9 @@ def n_setuju():
         st.info("Tidak ada setoran yang perlu diperiksa.")
     for d in wait:
         with st.container(border=True, key=f"trx{d['id']}"):
-            st.markdown(f'**Transaksi #{d["id"]}** · {tgl(d["tgl"])} · {d["metode"]} ' + pill(d["status"]), unsafe_allow_html=True)
+            st.markdown(f'**Transaksi #{d["id"]}** · {tgl(d["tgl"])} · {mlabel(d["metode"])} ' + pill(d["status"]), unsafe_allow_html=True)
             st.markdown(f'Total **{rp(total(d["items"]))}**')
+            st.caption(AKIBAT_METODE.get(d["metode"], ""))
             with st.expander("Lihat Rincian"):
                 st.dataframe(tabel_items(d["items"]), hide_index=True, width="stretch")
             cek = st.checkbox("Saya sudah mencocokkan dengan hasil penimbangan", key=f'c{d["id"]}')
@@ -2175,7 +4274,7 @@ def login_page():
 # Panduan Penggunaan (isi ada di panduan.py).
 # Mode Demo / Akun Demo sudah dihapus pada versi 2.1: semua orang masuk dengan akun sendiri.
 # ======================================================================
-import panduan as pnd
+pnd = panduan
 
 DESC["Panduan Penggunaan"] = "Tutorial lengkap setiap menu, disusun sesuai fitur yang tersedia di aplikasi."
 
@@ -2266,6 +4365,8 @@ def _keadaan():
     return dict(dep={str(d["id"]): f'{d["status"]}|{d.get("ver", 1)}' for d in D["dep"]},
                 wr={str(r["id"]): f'{r["status"]}|{r["jadwal"]}' for r in D["wr"]},
                 sale={str(s["id"]): s["status"] for s in D["sales"]},
+                bayar={str(d["id"]): d["bayar"]["tgl"] for d in D["dep"] if d.get("bayar")},
+                salur={str(x["id"]): x.get("status", "Tercatat") for x in D["salur"]},
                 wd=[str(w["id"]) for w in D["wd"]],
                 saldo=_saldo_semua(),
                 stok={j: round(v, 4) for j, v in stok().items()})
@@ -2315,6 +4416,22 @@ def _hasilkan(lama, baru):
             tambah(d["email"], "tindakan", "edit_note", "Setoran diubah, periksa ulang", f"Setoran #{did} diubah Pengurus (kini {nilai}). Mohon periksa dan setujui ulang.", "Persetujuan Setoran", kunci)
         elif status == "Dibatalkan" and ls is not None:
             tambah(d["email"], "info", "cancel", "Setoran dibatalkan", f"Setoran #{did} dibatalkan oleh Pengurus dan tidak lagi dihitung.", "Riwayat Setoran", kunci)
+
+    # --- pembayaran tunai dan penyaluran sedekah (v2.2) ---
+    for did, tg in baru.get("bayar", {}).items():
+        if did not in lama.get("bayar", {}) and did in dep:
+            d = dep[did]
+            tambah(d["email"], "selesai", "payments", "Pembayaran tunai dicatat", f"Pembayaran tunai {rp(total(d['items']))} untuk setoran #{did} sudah dicatat pada {tgl(tg)}. Saldo tabungan tidak berubah karena metodenya Tunai.", "Riwayat Setoran", f"bayar:{did}:{tg}")
+    sals = {str(x["id"]): x for x in D["salur"]}
+    for sid, stt in baru.get("salur", {}).items():
+        if stt == "Tercatat" and lama.get("salur", {}).get(sid) != "Tercatat" and sid in sals:
+            x = sals[sid]
+            for i in x["dep_ids"]:
+                d = dep.get(str(i))
+                if d:
+                    tambah(d["email"], "selesai", "volunteer_activism", "Sedekah Anda sudah disalurkan", f"Dana sedekah dari setoran #{i} ({rp(total(d['items']))}) sudah disalurkan kepada {x['penerima']} pada {tgl(x['tgl'])}. Terima kasih.", "Riwayat Setoran", f"salur:{sid}:{i}")
+            for e in pengurus_keu:
+                tambah(e, "selesai", "volunteer_activism", "Riwayat penyaluran sedekah diperbarui", f"Penyaluran {rp(x['jumlah'])} kepada {x['penerima']} tercatat oleh {x['oleh']}.", "Dana Sedekah", f"salur:{sid}:peng:{e}")
 
     # --- pengajuan penarikan saldo ---
     for wid, s in baru["wr"].items():
@@ -2831,8 +4948,8 @@ def periksa_integritas():
     idn = [(u["peran"], akun.norm_nama(u["nama"]), akun.norm_wa(u.get("hp"))) for u in D["users"] if akun.norm_wa(u.get("hp"))]
     ganda = len(idn) - len(set(idn))
     r.append(("Nama + WhatsApp unik per jenis akun", ganda == 0, "Tidak ada kombinasi ganda" if ganda == 0 else f"{ganda} kombinasi ganda: salah satunya tidak bisa dibedakan saat masuk"))
-    belum = [u for u in D["users"] if u.get("aktif") and not akun.siap_login(u)]
-    r.append(("Akun aktif siap masuk (WhatsApp dan PIN ada)", not belum, "Semua siap" if not belum else f"{len(belum)} akun aktif belum bisa masuk (WhatsApp atau PIN belum diatur)"))
+    belum = [u for u in D["users"] if u.get("aktif") and not akun.siap_login(u) and not (u.get("peran") == "Nasabah" and not akun.norm_wa(u.get("hp")) and not u.get("pin"))]  # Nasabah yang hanya tercatat (tanpa WA dan PIN) memang tidak untuk login
+    r.append(("Akun aktif siap masuk (WhatsApp dan PIN ada; Nasabah yang hanya tercatat dikecualikan)", not belum, "Semua siap" if not belum else f"{len(belum)} akun aktif belum bisa masuk (WhatsApp atau PIN belum diatur)"))
     r.append(("Ada minimal satu Pengurus Utama aktif", bool(izin.utama_aktif(D["users"])), "Ada" if izin.utama_aktif(D["users"]) else "Tidak ada Pengurus Utama aktif"))
     sisa = {w["email"] for w in D["wd"]} - {u["email"] for u in D["users"]}
     r.append(("Penarikan terhubung ke akun yang ada", not sisa, f"{len(sisa)} akun penarikan tidak ditemukan" if sisa else "Konsisten"))
@@ -3105,13 +5222,13 @@ def brand():
 PENGURUS = {"Beranda": ("home", pg_beranda), "Input Setoran": ("add_circle", pg_input), "Kelola Setoran": ("receipt_long", pg_kelola),
             "Nasabah": ("groups", pg_nasabah), "Import Data Nasabah": ("upload_file", pg_import), "Penarikan Saldo": ("payments", pg_tarik),
             "Penjualan Pengepul": ("local_shipping", pg_jual), "Stok Sampah": ("inventory_2", pg_stok), "Jenis Sampah & Harga": ("sell", pg_jenis),
-            "Pengeluaran Operasional": ("account_balance_wallet", pg_keluar), "Laporan": ("bar_chart", pg_laporan),
+            "Pengeluaran Operasional": ("account_balance_wallet", pg_keluar), "Dana Sedekah": ("volunteer_activism", pg_sedekah), "Laporan": ("bar_chart", pg_laporan),
             "Data Pengguna": ("manage_accounts", pg_pengguna), "Riwayat Aktivitas": ("history", pg_aktivitas),
             "Update & Pengumuman": ("campaign", pg_update), "Pengaturan": ("settings", pg_atur)}
 # kelompok menu Pengurus (judul kecil di panel samping). Menu pertama kelompok yang tampil diberi judul.
 KELOMPOK_PENGURUS = [("Setoran", ["Input Setoran", "Kelola Setoran"]), ("Nasabah dan Saldo", ["Nasabah", "Import Data Nasabah", "Penarikan Saldo"]),
                      ("Pengepul dan Stok", ["Penjualan Pengepul", "Stok Sampah", "Jenis Sampah & Harga"]),
-                     ("Keuangan dan Laporan", ["Pengeluaran Operasional", "Laporan"]),
+                     ("Keuangan dan Laporan", ["Pengeluaran Operasional", "Dana Sedekah", "Laporan"]),
                      ("Akun dan Pengaturan", ["Data Pengguna", "Riwayat Aktivitas", "Update & Pengumuman", "Pengaturan"])]
 
 S.setdefault("page", "Beranda")

@@ -3,11 +3,11 @@ Jalankan dari folder proyek:  python tests/uji_whatsapp_landing.py
 Memakai SQLite sementara (streamlit.testing.v1.AppTest), tidak menyentuh data asli."""
 import os, sys, json, sqlite3, tempfile, hashlib, secrets
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-os.chdir(ROOT); sys.path.insert(0, ROOT)
+os.chdir(ROOT); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "tools"))
 DB = os.path.join(tempfile.mkdtemp(), "wa.db")
 os.environ["BANKSAMPAH_DB"] = DB
 import streamlit as st
-import akun
+from _modul import akun
 from streamlit.testing.v1 import AppTest
 APP = os.path.join(ROOT, "app.py")
 

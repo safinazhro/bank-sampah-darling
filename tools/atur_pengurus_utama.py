@@ -16,8 +16,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-import akun
-import izin
+from _modul import akun, izin
 from _basis_data import Basis, wib
 
 ap = argparse.ArgumentParser()
