@@ -8,7 +8,7 @@
 
 Proyek mata kuliah **Sains Data Industri**, Program Studi Sains Data,
 Institut Teknologi Sains Bandung (ITSB), Semester 3 (Ganjil 2026/2027).
-Disusun oleh **Kelompok 11**. Versi aplikasi: **2.3**.
+Disusun oleh **Kelompok 11**. 
 
 ## Tautan dan Berkas
 | No | Keterangan | Lokasi |
