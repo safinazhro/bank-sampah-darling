@@ -812,6 +812,17 @@ a{color:var(--emerald)}
  .st-key-lp_cta .stButton>button{width:100%}
 }
 @media(prefers-reduced-motion:reduce){.lp-daun,.lp-hero-logo img{animation:none!important}}
+/* v2.3: kontras tulisan pada tiga card pilihan akun (gradasi hijau tetap). Putih untuk judul, putih lembut untuk deskripsi,
+   hijau sangat muda untuk keterangan, tombol lime dengan tulisan hijau tua. */
+[class*="st-key-lp_k_"] .lp-kt{color:#FFFFFF!important;text-shadow:0 1px 2px rgba(5,30,20,.28)}
+[class*="st-key-lp_k_"] .lp-kd{color:#EEF9F1!important}
+[class*="st-key-lp_k_"] .lp-kd i{color:#F2FBF5!important;font-weight:600;opacity:1}
+[class*="st-key-lp_k_"] .lp-ic{background:rgba(255,255,255,.18)!important;color:#FFFFFF!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+[class*="st-key-lp_k_"] .lp-ic svg{stroke:#FFFFFF!important}
+[class*="st-key-lp_k_"] .stButton>button{background:#B8E64B!important;border:1px solid #B8E64B!important;color:#0B3D2B!important;font-weight:800;box-shadow:0 2px 6px rgba(5,30,20,.22)}
+[class*="st-key-lp_k_"] .stButton>button p,[class*="st-key-lp_k_"] .stButton>button span{color:#0B3D2B!important}
+[class*="st-key-lp_k_"] .stButton>button:hover{background:#CBF26A!important;border-color:#CBF26A!important}
+[class*="st-key-lp_k_"] .stButton>button:focus-visible{outline:3px solid #FFFFFF;outline-offset:2px}
 </style>"""
 
 
@@ -1990,11 +2001,28 @@ def _db_url():
 
 def _rahasia(nama):
     """Baca konfigurasi rahasia dari environment variable atau Streamlit Secrets (tidak pernah ditulis di source code)."""
+    def _bersih(v):
+        return v.strip().strip('"').strip("'").strip() if isinstance(v, str) else v
     v = os.environ.get(nama)
-    if v:
-        return v
+    if v and v.strip():
+        return _bersih(v)
     try:
-        return st.secrets.get(nama)
+        sec = st.secrets
+        v = sec.get(nama)
+        if v is None:  # toleran: huruf besar/kecil tidak dibedakan, dan baris yang tertempel di bawah judul bagian [xxx] tetap terbaca
+            for k in list(sec.keys()):
+                isi = sec[k]
+                if str(k).upper() == nama.upper():
+                    v = isi
+                    break
+                if hasattr(isi, "keys") and not isinstance(isi, str):
+                    for k2 in list(isi.keys()):
+                        if str(k2).upper() == nama.upper():
+                            v = isi[k2]
+                            break
+                    if v is not None:
+                        break
+        return _bersih(v) if isinstance(v, str) else v
     except Exception:
         return None
 
@@ -4245,17 +4273,15 @@ def login_page():
             if not ada_pengurus_siap():
                 setup_awal()
                 return
-            st.markdown('<div class="lgt">Pilih jenis akun</div>', unsafe_allow_html=True)
             sel = S.get("login_role")
-            for col, (p, (ik, _, _)) in zip(st.columns(3), PERAN_LOGIN.items()):
-                col.button(p, key=f"role_{p}", icon=f":material/{ik}:", type="primary" if sel == p else "secondary", width="stretch", on_click=pilih_peran, args=(p,))
-            if sel not in PERAN_LOGIN:
-                st.caption("Pilih salah satu jenis akun di atas untuk melanjutkan.")
-                return
+            if sel not in PERAN_LOGIN:  # tidak ada role terpilih: kembali ke satu-satunya halaman pemilihan akun
+                S["awal"] = "akun"
+                st.rerun()
             ik, nama, ket = PERAN_LOGIN[sel]
             with st.container(border=True, key="rolebox"):
-                st.markdown(f":material/{ik}: **{nama}**")
-                st.caption(ket)
+                st.markdown(f'<span class="lg-info">Jenis akun: {html.escape(sel)}</span>', unsafe_allow_html=True)
+                st.markdown(f"#### :material/{ik}: Login {nama}")
+                st.markdown(f'<div class="lg-ket">{html.escape(ket)}</div>', unsafe_allow_html=True)
             with st.form("login"):
                 nama_in = st.text_input("Nama Lengkap", placeholder="Nama sesuai yang didaftarkan pengurus", max_chars=100, help="Huruf besar atau kecil tidak berpengaruh.")
                 wa_in = st.text_input("Nomor WhatsApp", placeholder="mis. 0812xxxxxxxx", max_chars=20)
@@ -4708,11 +4734,49 @@ def _logo_img():
     return f'<img src="data:image/png;base64,{b}" alt="Logo EcoLedger Darling">' if b else ""
 
 
-def _ke(hal): S["awal"] = hal
+_CSS_LOGIN = """<style>
+/* v2.3: halaman login: kontras tulisan dan tombol yang jelas, tanpa mengubah susunan */
+.lg span{color:#33503F!important;font-weight:600}
+.lg em,.lg i{color:#3F5A49!important}
+[class*="st-key-rolebox"] h4{font-size:1.3rem!important;font-weight:800!important;color:#0B3D2B!important;line-height:1.3;margin:0 0 .2rem!important;padding:.1rem 0 0!important}
+.lg-ket{font-size:.97rem;color:#1F3A2B;line-height:1.55;padding-bottom:.35rem}
+.lg-info{display:inline-block;margin:0 0 .45rem;padding:.12rem .65rem;border-radius:99px;background:#0F4A33;color:#FFFFFF;font-size:.74rem;font-weight:700;letter-spacing:.02em}
+[class*="st-key-loginbox"] [data-testid="stWidgetLabel"] p,[class*="st-key-loginbox"] label p{color:#0F2A1D!important;font-weight:700!important}
+[class*="st-key-loginbox"] input::placeholder{color:#5C6E63!important;opacity:1!important}
+[class*="st-key-loginbox"] [data-testid="stCaptionContainer"],[class*="st-key-loginbox"] [data-testid="stCaptionContainer"] *{color:#3F5A49!important;opacity:1!important}
+[class*="st-key-loginbox"] [data-testid="stFormSubmitButton"] button{background:#1A6B47!important;border:1px solid #1A6B47!important;color:#FFFFFF!important;font-weight:700;min-width:7rem}
+[class*="st-key-loginbox"] [data-testid="stFormSubmitButton"] button p{color:#FFFFFF!important}
+[class*="st-key-loginbox"] [data-testid="stFormSubmitButton"] button:hover{background:#14543B!important;border-color:#14543B!important}
+[class*="st-key-lp_kembali_akun"] button{background:#FFFFFF!important;border:1.5px solid #1A6B47!important;color:#0F4A33!important;font-weight:700}
+[class*="st-key-lp_kembali_akun"] button p,[class*="st-key-lp_kembali_akun"] button span{color:#0F4A33!important}
+</style>"""
+
+
+def _ke(hal):
+    S["awal"] = hal
+    if hal != "login":  # kembali ke pemilihan akun / beranda: role yang lama dilepas, jadi tidak ada role "tersisa" yang bisa tertukar
+        S.pop("login_role", None)
+        _param_akun(None)
+
+
+_ROLE_PARAM = {"pengurus": "Pengurus", "nasabah": "Nasabah", "pengepul": "Pengepul", "pemantau": "Pemantau"}
+
+
+def _param_akun(p):
+    """Simpan/hapus pilihan akun di alamat halaman (?akun=...), supaya pilihan tidak hilang saat halaman dimuat ulang. Tidak berisi data pribadi."""
+    try:
+        if p:
+            if st.query_params.get("akun") != p.lower():
+                st.query_params["akun"] = p.lower()
+        elif "akun" in st.query_params:
+            del st.query_params["akun"]
+    except Exception:
+        pass
 
 
 def _pilih_akun(p):
-    S["login_role"], S["awal"] = p, "login"  # login_role dibaca login_page() yang lama
+    S["login_role"], S["awal"] = p, "login"  # login_role dibaca login_page(); pilihan dilakukan SEKALI, di halaman card
+    _param_akun(p)
 
 
 _MANFAAT = [("setoran", "Pencatatan Setoran Lebih Mudah", "Membantu Pengurus mencatat setoran sampah Nasabah."),
@@ -4815,9 +4879,10 @@ def halaman_pilih_akun():
 
 
 def halaman_login():
+    st.markdown(_CSS_LOGIN, unsafe_allow_html=True)
     _, c, _ = st.columns([1, 1.7, 1])
     with c:
-        st.button("Pilih jenis akun lain", icon=":material/arrow_back:", key="lp_kembali_akun", type="secondary", on_click=_ke, args=("akun",))
+        st.button("Kembali", icon=":material/arrow_back:", key="lp_kembali_akun", type="secondary", on_click=_ke, args=("akun",), help="Kembali ke pilihan jenis akun")
     if S.get("login_role") == "Pemantau":
         return login_pemantau()
     login_page()  # formulir Nama Lengkap + Nomor WhatsApp + PIN untuk jenis akun yang sudah dipilih
@@ -4826,6 +4891,11 @@ def halaman_login():
 def halaman_awal():
     """Pintu masuk untuk pengunjung yang belum login."""
     hal = S.get("awal")
+    if hal is None:  # sesi baru / halaman dimuat ulang: pulihkan pilihan akun dari alamat halaman (?akun=...)
+        dari_url = _ROLE_PARAM.get(str(st.query_params.get("akun", "")).lower())
+        if dari_url:
+            S["login_role"], S["awal"] = dari_url, "login"
+            hal = "login"
     if hal == "login" and S.get("login_role") not in PERAN_LOGIN and S.get("login_role") != "Pemantau":
         hal = "akun"
     if hal == "login":
@@ -4840,8 +4910,41 @@ def halaman_awal():
 
 
 # ---------- akun pemantau (tim pembuat): autentikasi dari konfigurasi rahasia, terpisah dari akun Pengurus ----------
+def _hash_pemantau_valid(h):
+    try:
+        algo, salt, hx = str(h).split("$")
+        bytes.fromhex(salt), bytes.fromhex(hx)
+        return algo == "scrypt" and len(salt) >= 16 and len(hx) >= 32
+    except Exception:
+        return False
+
+
+def pemantau_status():
+    """'ok' | 'belum' (tidak ada kata sandi di Secrets) | 'hash_salah' (ada, tetapi bentuknya bukan hasil buat_hash_pemantau.py). Tidak pernah menampilkan nilainya."""
+    h = _rahasia("PEMANTAU_PASSWORD_HASH")
+    if h:
+        return "ok" if _hash_pemantau_valid(h) else "hash_salah"
+    return "ok" if _rahasia("PEMANTAU_PASSWORD") else "belum"
+
+
 def pemantau_terkonfigurasi():
-    return bool(_rahasia("PEMANTAU_PASSWORD_HASH") or _rahasia("PEMANTAU_PASSWORD"))
+    return pemantau_status() == "ok"
+
+
+def _petunjuk_pemantau(status):
+    if status == "hash_salah":
+        st.warning("PEMANTAU_PASSWORD_HASH sudah ada di Secrets, tetapi isinya bukan hash yang valid (mungkin masih teks contoh atau terpotong). Buat ulang dengan tools/buat_hash_pemantau.py lalu tempel utuh.")
+    else:
+        st.info("Akses pemantauan belum diaktifkan di server ini. Ikuti langkah di bawah (hanya perlu sekali).")
+    with st.expander("Cara mengaktifkan akun Pemantau", expanded=True):
+        st.markdown(
+            "**1. Buat hash kata sandi** (di komputer Anda, bukan di server):  \n"
+            "`python tools/buat_hash_pemantau.py` → masukkan kata sandi (minimal 10 karakter) → salin baris `PEMANTAU_PASSWORD_HASH = \"scrypt$...\"`.\n\n"
+            "**2a. Streamlit Community Cloud:** buka aplikasi → *Manage app* → *Settings* → *Secrets*, tempel tiga baris ini di **paling atas** (sebelum judul bagian `[...]` apa pun):\n"
+            "```toml\nPEMANTAU_EMAIL = \"safinaznah@gmail.com\"\nPEMANTAU_NAMA = \"Safina Zahra\"\nPEMANTAU_PASSWORD_HASH = \"scrypt$...hasil langkah 1...\"\n```\n"
+            "Simpan, lalu *Reboot app*.\n\n"
+            "**2b. Lokal:** buat berkas `.streamlit/secrets.toml` dengan isi yang sama (berkas ini tidak boleh diunggah ke GitHub), lalu jalankan `streamlit run app.py`.\n\n"
+            "Kata sandi asli tidak disimpan di mana pun, dan hash tidak pernah ditampilkan di aplikasi.")
 
 
 def pemantau_user():
@@ -4883,13 +4986,15 @@ def login_pemantau():
         with st.container(border=True, key="loginbox"):
             login_brand()
             with st.container(border=True, key="rolebox"):
-                st.markdown(":material/monitor_heart: **Tim Pemeliharaan Aplikasi**")
-                st.caption("Khusus tim pembuat EcoLedger Darling. Akses hanya-baca untuk memantau kondisi aplikasi; tidak dapat mengubah transaksi atau saldo.")
-            if not pemantau_terkonfigurasi():
-                st.info("Akses pemantauan belum diaktifkan di server ini. Atur PEMANTAU_PASSWORD_HASH pada Streamlit Secrets (lihat README).")
+                st.markdown('<span class="lg-info">PEMANTAU APLIKASI · HANYA-BACA</span>', unsafe_allow_html=True)
+                st.markdown("#### :material/monitor_heart: Login Tim Pemeliharaan Aplikasi")
+                st.markdown('<div class="lg-ket">Khusus tim pembuat EcoLedger Darling. Akses hanya-baca untuk memantau kondisi aplikasi; tidak dapat mengubah transaksi atau saldo.</div>', unsafe_allow_html=True)
+            stt = pemantau_status()
+            if stt != "ok":
+                _petunjuk_pemantau(stt)
                 return
             with st.form("login_pemantau"):
-                e, pw = st.text_input("Email"), st.text_input("Kata sandi", type="password")
+                e, pw = st.text_input("Email", placeholder="Email akun Pemantau"), st.text_input("Kata sandi", type="password", placeholder="Kata sandi Pemantau")
                 kirim = st.form_submit_button("Masuk untuk pemantauan", type="primary")
             if kirim:
                 ok, pesan = coba_login_pemantau(e, pw)
@@ -4978,8 +5083,48 @@ def transaksi_terbaru(n=10):
     return [{"Tanggal": tgl(b[0]), "Jenis": b[2], "Pihak": b[3], "Nilai": b[4], "Status": b[5]} for b in baris[:n]]
 
 
+def _pm_banner(judul, ket):
+    st.markdown(f'<div class="pm-hero"><span>PEMANTAU APLIKASI</span><b>{html.escape(judul)}</b><p>{html.escape(ket)}</p><i>Akses hanya-baca: tidak ada data operasional yang dapat diubah dari sini.</i></div>'
+                '<style>.pm-hero{background:linear-gradient(135deg,#08301F 0%,#0F4A33 50%,#1A6B47 100%);border-radius:18px;padding:1.1rem 1.3rem;margin:0 0 1rem;box-shadow:0 8px 22px rgba(11,61,43,.18)}'
+                '.pm-hero span{display:inline-block;background:#B8E64B;color:#0B3D2B;font-weight:800;font-size:.72rem;letter-spacing:.07em;border-radius:99px;padding:.12rem .7rem}'
+                '.pm-hero b{display:block;color:#fff!important;font-size:1.25rem;margin-top:.45rem}.pm-hero p{color:#E9F7EE!important;margin:.2rem 0 0;font-size:.95rem}'
+                '.pm-hero i{display:block;color:#DFF3E6;font-style:normal;font-size:.82rem;margin-top:.4rem}</style>', unsafe_allow_html=True)
+
+
+def _pm_periode(kunci):
+    """Filter periode untuk halaman Pemantau -> (tanggal_awal, tanggal_akhir, label)."""
+    opsi = ["Hari ini", "7 hari terakhir", "30 hari terakhir", "Bulan ini", "Tahun ini", "Semua waktu", "Pilih tanggal"]
+    pilih = st.selectbox("Periode", opsi, index=2, key=kunci)
+    h = hari_ini()
+    if pilih == "Hari ini":
+        return h, h, pilih
+    if pilih == "7 hari terakhir":
+        return h - timedelta(days=6), h, pilih
+    if pilih == "30 hari terakhir":
+        return h - timedelta(days=29), h, pilih
+    if pilih == "Bulan ini":
+        return h.replace(day=1), h, pilih
+    if pilih == "Tahun ini":
+        return h.replace(month=1, day=1), h, pilih
+    if pilih == "Semua waktu":
+        return date(2000, 1, 1), date(2100, 12, 31), pilih
+    c1, c2 = st.columns(2)
+    x = c1.date_input("Dari tanggal", h - timedelta(days=29), key=kunci + "_a")
+    y = c2.date_input("Sampai tanggal", h, key=kunci + "_b")
+    return (x, y, pilih) if x <= y else (y, x, pilih)
+
+
+def _di(waktu, a, b):
+    return a.isoformat() <= str(waktu)[:10] <= b.isoformat()
+
+
 def pm_ringkasan():
     head("Monitoring Aplikasi", "Kondisi dan penggunaan aplikasi untuk tim pembuat. Halaman ini hanya-baca.", f"Diperbarui {wkt(now())}")
+    _pm_banner("Pusat pemantauan EcoLedger Darling", "Semua angka dihitung langsung dari database aktual, tanpa data contoh.")
+    a, b, label = _pm_periode("pm_periode")
+    st.caption(f"Periode: {label} ({tgl(a.isoformat())} s.d. {tgl(b.isoformat())}). Angka transaksi mengikuti periode; jumlah akun dan dana sedekah yang belum disalurkan selalu keadaan saat ini.")
+
+    # ---- kondisi sistem ----
     ok, ms, ket = uji_koneksi_db()
     gagal = ST.get("gagal_simpan")
     cad = []
@@ -4988,9 +5133,13 @@ def pm_ringkasan():
     except Exception:
         pass
     kb = len(json.dumps(D, ensure_ascii=False)) / 1024
-    st.markdown('<div class="sec"><b>Status</b></div>', unsafe_allow_html=True)
-    st.markdown(grid([("Status aplikasi", "Berjalan"), ("Versi", versi.VERSI), ("Koneksi penyimpanan", f"{'Terhubung' if ok else 'GAGAL'} ({ms} ms)"),
-                      ("Penyimpanan data", "Postgres" if ST["url"] else "SQLite"), ("Ukuran data", f"{kb:,.0f} KB".replace(",", ".")), ("Jam server (WIB)", now_dt().strftime("%H.%M"))]), unsafe_allow_html=True)
+    hasil = periksa_integritas()
+    lulus = sum(1 for _, l, _ in hasil if l)
+    st.markdown('<div class="sec"><b>Kondisi sistem</b></div>', unsafe_allow_html=True)
+    st.markdown(grid([("Status koneksi database", "Terhubung" if ok else "GAGAL"), ("Latensi koneksi", f"{ms} ms"),
+                      ("Jenis penyimpanan", "Postgres (Neon)" if ST["url"] else "SQLite"), ("Pemeriksaan terakhir", f"{now_dt().strftime('%d/%m/%Y %H.%M')} WIB"),
+                      ("Error tercatat", len(D["error_log"])), ("Integritas data", f"{lulus}/{len(hasil)} lulus" + ("" if lulus == len(hasil) else " (perlu dicek)")),
+                      ("Versi aplikasi", versi.VERSI), ("Ukuran data", f"{kb:,.0f} KB".replace(",", "."))]), unsafe_allow_html=True)
     st.caption(ket)
     if gagal:
         st.error(f"Data belum tersimpan ke database sejak {wkt(ST.get('gagal_sejak') or '')}. Penyebab: {gagal}. Aplikasi mencoba lagi pada setiap aksi pengguna.")
@@ -5000,49 +5149,77 @@ def pm_ringkasan():
         st.warning("Ukuran data di atas 5 MB. Pertimbangkan memindahkan penyimpanan ke tabel terpisah (lihat README bagian skalabilitas).")
     if not ST["url"]:
         st.warning("Memakai SQLite lokal. Di hosting dengan disk sementara (Streamlit Community Cloud) data dapat hilang. Gunakan DATABASE_URL (Postgres) untuk penggunaan nyata.")
-    st.markdown('<div class="sec"><b>Akun</b></div>', unsafe_allow_html=True)
+
+    # ---- ringkasan pengguna ----
+    st.markdown('<div class="sec"><b>Ringkasan pengguna</b></div>', unsafe_allow_html=True)
     pe = [u for u in D["users"] if u["peran"] == "Pengurus"]
     ns = [u for u in D["users"] if u["peran"] == "Nasabah"]
     pg = [u for u in D["users"] if u["peran"] == "Pengepul"]
-    st.markdown(grid([("Akun Pengurus", f"{len([u for u in pe if u['aktif']])} aktif / {len(pe)}"), ("Nasabah terdaftar", f"{len([u for u in ns if u['aktif']])} aktif / {len(ns)}"),
-                      ("Nasabah siap masuk", len([u for u in ns if akun.siap_login(u)])), ("Nasabah punya WhatsApp", len([u for u in ns if norm_wa(u.get("hp", ""))])), ("Pengepul", f"{len([u for u in pg if u['aktif']])} aktif / {len(pg)}")]), unsafe_allow_html=True)
-    if pe:
-        st.dataframe(pd.DataFrame([{"Nama": u["nama"], "Level": izin.level_pengurus(u), "Status": "Aktif" if u["aktif"] else "Nonaktif", "Terakhir masuk": wkt(u.get("terakhir_masuk", "")) or "-"} for u in pe]), hide_index=True, width="stretch")
-    st.markdown('<div class="sec"><b>Penggunaan aplikasi</b></div>', unsafe_allow_html=True)
-    rs = ringkasan_data()
-    tujuh = (now_dt() - timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
-    st.markdown(grid([("Setoran tercatat", rs["setoran"]), ("Penarikan", rs["penarikan"]), ("Penjualan", rs["penjualan"]), ("Pengeluaran", rs["pengeluaran"]),
-                      ("Login berhasil 7 hari", len([x for x in D["login_log"] if x["hasil"] == "Berhasil" and x["waktu"] >= tujuh])),
-                      ("Aktivitas Pengurus 7 hari", len([x for x in D["audit"] if x["waktu"] >= tujuh]))]), unsafe_allow_html=True)
+    akt = len([u for u in D["users"] if u.get("aktif")])
+    st.markdown(grid([("Total akun Pengurus", len(pe)), ("Total akun Nasabah", len(ns)), ("Total akun Pengepul", len(pg)),
+                      ("Akun aktif", akt), ("Akun nonaktif", len(D["users"]) - akt)]), unsafe_allow_html=True)
+    if not D["users"]:
+        st.caption("Belum ada akun terdaftar.")
+
+    # ---- ringkasan transaksi (periode) ----
+    st.markdown('<div class="sec"><b>Ringkasan transaksi</b></div>', unsafe_allow_html=True)
+    dep_p = [d for d in ok_dep() if inr(d["tgl"], a, b)]
+    jual = sum(total(x["items"]) for x in aktif_sales() if inr(x["tgl"], a, b))
+    tarik = sum(w["jumlah"] for w in D["wd"] if inr(w["tgl"], a, b))
+    keluar = sum(e["jumlah"] for e in D["exp"] if inr(e["tgl"], a, b))
+    st.markdown(grid([("Total setoran (disetujui)", rp(sum(total(d["items"]) for d in dep_p))), ("Setoran Tabungan", rp(nilai_metode("Tabung", a, b))),
+                      ("Setoran Tunai", rp(nilai_metode("Tunai", a, b))), ("Setoran Sedekah", rp(nilai_metode("Sedekah", a, b))),
+                      ("Penjualan ke Pengepul", rp(jual)), ("Total penarikan", rp(tarik)), ("Pengeluaran operasional", rp(keluar)),
+                      ("Sedekah belum disalurkan", rp(sedekah_tunggu())), ("Sedekah sudah disalurkan", rp(sedekah_disalurkan(a, b)))]), unsafe_allow_html=True)
+    st.caption(f"{len(dep_p)} setoran disetujui pada periode ini. Sedekah belum disalurkan dihitung dari semua waktu; sedekah sudah disalurkan mengikuti periode.")
     st.markdown('<div class="sec"><b>Transaksi terbaru</b></div>', unsafe_allow_html=True)
     tr = transaksi_terbaru(10)
     if tr:
         st.dataframe(pd.DataFrame(tr), hide_index=True, width="stretch")
     else:
         st.caption("Belum ada transaksi tercatat.")
-    a, b = st.columns(2)
-    with a:
-        st.markdown('<div class="sec"><b>Aktivitas terbaru</b></div>', unsafe_allow_html=True)
-        ad = list(reversed(D["audit"]))[:8]
-        if ad:
-            st.dataframe(pd.DataFrame([{"Waktu": wkt(x["waktu"]), "Pelaku": x["nama"], "Aktivitas": x["aksi"]} for x in ad]), hide_index=True, width="stretch")
-        else:
-            st.caption("Belum ada aktivitas tercatat.")
-    with b:
-        st.markdown('<div class="sec"><b>Riwayat login terbaru</b></div>', unsafe_allow_html=True)
-        lg = list(reversed(D["login_log"]))[:8]
-        if lg:
-            st.dataframe(pd.DataFrame([{"Waktu": wkt(x["waktu"]), "Pengguna": x["email"], "Jenis": x["peran"], "Hasil": x["hasil"]} for x in lg]), hide_index=True, width="stretch")
-        else:
-            st.caption("Belum ada riwayat login.")
-    er = D["error_log"][-3:]
-    st.markdown('<div class="sec"><b>Error terakhir</b></div>', unsafe_allow_html=True)
-    if er:
-        st.dataframe(pd.DataFrame([{"Waktu": wkt(x["waktu"]), "Jenis": x["jenis"], "Halaman": x["halaman"], "Lokasi": x["lokasi"]} for x in reversed(er)]), hide_index=True, width="stretch")
+
+    # ---- aktivitas aplikasi ----
+    st.markdown('<div class="sec"><b>Aktivitas pengguna terakhir</b></div>', unsafe_allow_html=True)
+    audit_akhir = {}
+    for x in D["audit"]:
+        audit_akhir[x["email"]] = x
+    baris = []
+    for peran_, daftar in (("Pengurus", pe), ("Nasabah", ns), ("Pengepul", pg)):
+        for u in sorted([u for u in daftar if u.get("terakhir_masuk")], key=lambda u: u["terakhir_masuk"], reverse=True)[:3]:
+            ak = audit_akhir.get(u["email"])
+            baris.append({"Jenis akun": peran_, "Nama": u["nama"], "Terakhir masuk": wkt(u["terakhir_masuk"]), "Aktivitas terakhir": (ak["aksi"] + " · " + wkt(ak["waktu"])) if ak else "-"})
+    if baris:
+        st.dataframe(pd.DataFrame(baris), hide_index=True, width="stretch")
+        st.caption("Tiga akun terakhir yang masuk untuk setiap jenis akun.")
     else:
-        st.caption("Tidak ada error tercatat.")
+        st.caption("Belum ada pengguna yang tercatat masuk.")
+    lg = [x for x in D["login_log"] if _di(x["waktu"], a, b)]
+    ad = [x for x in D["audit"] if _di(x["waktu"], a, b)]
+    er = [x for x in D["error_log"] if _di(x["waktu"], a, b)]
+    st.markdown(grid([("Login berhasil", len([x for x in lg if x["hasil"] == "Berhasil"])), ("Login gagal / diblokir", len([x for x in lg if x["hasil"] != "Berhasil"])),
+                      ("Perubahan data tercatat", len(ad)), ("Error aplikasi", len(er))]), unsafe_allow_html=True)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown('<div class="sec"><b>Riwayat login</b></div>', unsafe_allow_html=True)
+        if lg:
+            st.dataframe(pd.DataFrame([{"Waktu": wkt(x["waktu"]), "Pengguna": x["email"], "Jenis": x["peran"], "Hasil": x["hasil"]} for x in reversed(lg)][:10]), hide_index=True, width="stretch")
+        else:
+            st.caption("Tidak ada login pada periode ini.")
+    with c2:
+        st.markdown('<div class="sec"><b>Aktivitas perubahan data</b></div>', unsafe_allow_html=True)
+        if ad:
+            st.dataframe(pd.DataFrame([{"Waktu": wkt(x["waktu"]), "Pelaku": x["nama"], "Aktivitas": x["aksi"]} for x in reversed(ad)][:10]), hide_index=True, width="stretch")
+        else:
+            st.caption("Tidak ada aktivitas pada periode ini.")
+    st.markdown('<div class="sec"><b>Riwayat error aplikasi</b></div>', unsafe_allow_html=True)
+    if er:
+        st.dataframe(pd.DataFrame([{"Waktu": wkt(x["waktu"]), "Jenis": x["jenis"], "Halaman": x["halaman"], "Lokasi": x["lokasi"]} for x in reversed(er)][:10]), hide_index=True, width="stretch")
+    else:
+        st.caption("Tidak ada error pada periode ini.")
+    st.caption("Riwayat lengkap ada di menu Aktivitas & Error.")
+
     st.markdown('<div class="sec"><b>Pemeriksaan data</b></div>', unsafe_allow_html=True)
-    hasil = periksa_integritas()
     st.dataframe(pd.DataFrame([{"Pemeriksaan": n, "Hasil": "Lulus" if l else "Perlu dicek", "Keterangan": k} for n, l, k in hasil]), hide_index=True, width="stretch")
     st.markdown('<div class="sec"><b>Cadangan</b></div>', unsafe_allow_html=True)
     if cad:
@@ -5055,22 +5232,24 @@ def pm_ringkasan():
 
 def pm_aktivitas():
     head("Aktivitas & Error", "Riwayat login, aktivitas sistem, dan error aplikasi.", "Hanya-baca")
+    _pm_banner("Aktivitas dan error aplikasi", "Riwayat login berhasil/gagal, perubahan data, dan error.")
+    pa, pb, _ = _pm_periode("pm_periode_akt")
     t1, t2, t3 = st.tabs(["Aktivitas login", "Aktivitas sistem", "Riwayat error"])
     with t1:
-        lg = list(reversed(D["login_log"]))
+        lg = [x for x in reversed(D["login_log"]) if _di(x["waktu"], pa, pb)]
         if lg:
             st.dataframe(pd.DataFrame([{"Waktu": wkt(x["waktu"]), "Pengguna": x["email"], "Jenis akun": x["peran"], "Hasil": x["hasil"], "Keterangan": x.get("ket", "")} for x in lg[:300]]), hide_index=True, width="stretch")
         else:
             st.info("Belum ada riwayat login.")
     with t2:
         st.caption("Jenis dan waktu aktivitas saja. Rincian transaksi tidak ditampilkan di halaman ini.")
-        ad = list(reversed(D["audit"]))
+        ad = [x for x in reversed(D["audit"]) if _di(x["waktu"], pa, pb)]
         if ad:
             st.dataframe(pd.DataFrame([{"Waktu": wkt(x["waktu"]), "Pelaku": x["nama"], "Level": x["level"], "Aktivitas": x["aksi"]} for x in ad[:300]]), hide_index=True, width="stretch")
         else:
             st.info("Belum ada aktivitas tercatat.")
     with t3:
-        er = list(reversed(D["error_log"]))
+        er = [x for x in reversed(D["error_log"]) if _di(x["waktu"], pa, pb)]
         if er:
             st.dataframe(pd.DataFrame([{"Waktu": wkt(x["waktu"]), "Jenis": x["jenis"], "Pesan": x["pesan"], "Halaman": x["halaman"], "Lokasi": x["lokasi"]} for x in er]), hide_index=True, width="stretch")
         else:
@@ -5106,45 +5285,51 @@ def _kartu_pilih(u):
 
 
 def tampil_lihat(peran):
-    """Tampilan baca-saja untuk Pemantau. Memakai SALINAN data (tidak pernah disimpan) dan menonaktifkan semua tombol aksi."""
+    """Tampilan baca-saja untuk Pemantau. Memakai SALINAN data (tidak pernah disimpan) dan menonaktifkan semua tombol aksi.
+    Pemantau memilih salah satu akun (Pengurus, Nasabah, atau Pengepul) tanpa PIN: tidak ada autentikasi yang dilewati karena tidak ada sesi login pengguna itu."""
     global D, CU, NOTIF_BELUM
     asli = ST["db"]
+    cu_asli = CU
     kunci = f"nav_lihat_{peran}"
-    target = None
-    if peran != "Pengurus":
-        daftar = [u for u in asli["users"] if u["peran"] == peran]
-        if not daftar:
-            head(f"Tampilan {peran}", f"Belum ada akun {peran} yang terdaftar.", "Hanya-baca")
-            st.info(f"Belum ada {peran} terdaftar. Tampilan akan tersedia setelah Pengurus menambahkan akun {peran}.")
-            return
-        pilih = st.selectbox(f"Lihat sebagai {peran}", [u["email"] for u in daftar], key=f"lihat_pilih_{peran}",
-                             format_func=lambda e: _kartu_pilih(next(u for u in daftar if u["email"] == e)))
-        target = pilih
-    audit_pemantau(f"Pemantau membuka Tampilan {peran}", _kartu_pilih(next(u for u in asli["users"] if u["email"] == target)) if target else "")
+    daftar = sorted([u for u in asli["users"] if u["peran"] == peran], key=lambda u: (not u.get("aktif"), u["nama"].lower()))
+    _pm_banner(f"Tampilan {peran}", f"Lihat aplikasi dari sudut pandang akun {peran} yang dipilih.")
+    if not daftar:
+        head(f"Tampilan {peran}", f"Belum ada akun {peran} yang terdaftar.", "Hanya-baca")
+        st.info(f"Belum ada akun {peran} terdaftar, sehingga belum ada tampilan yang bisa dibuka. Tampilan tersedia setelah Pengurus menambahkan akun {peran}.")
+        return
+
+    def _fmt(e):
+        u = next(x for x in daftar if x["email"] == e)
+        return _kartu_pilih(u) + (f" · {izin.level_pengurus(u)}" if peran == "Pengurus" else "")
+    pilih = st.selectbox(f"Pilih akun {peran}" + (" (ketik nama atau nomor untuk mencari)" if peran == "Nasabah" else ""), [u["email"] for u in daftar], key=f"lihat_pilih_{peran}", format_func=_fmt)
+    if peran == "Pengurus" and SAMA_RATA:
+        st.caption("Mode hak akses saat ini: sama rata, jadi semua akun Pengurus memiliki menu yang sama. Level Operasional/Keuangan baru membatasi menu jika HAK_AKSES_PENGURUS diatur ke \"bertingkat\".")
+    target = pilih
+    audit_pemantau(f"Pemantau membuka Tampilan {peran}", _kartu_pilih(next(u for u in asli["users"] if u["email"] == target)))
     D = copy.deepcopy(asli)  # salinan sesi: apa pun yang terjadi di sini tidak pernah sampai ke database
-    CU = (next(u for u in D["users"] if u["email"] == target) if target
-          else dict(email="pemantau-lihat@" + akun.DOMAIN_INTERNAL, nama="Tampilan Pengurus", peran="Pengurus", level=izin.UTAMA, aktif=True, hp=""))
-    NOTIF_BELUM = sum(1 for n in D.get("notif", []) if n["to"] == CU["email"] and not n["baca"])
-    menu = PAGES[peran]
-    with st.sidebar:
-        st.markdown(f'<div class="sec"><b>Menu {peran}</b></div>', unsafe_allow_html=True)
-        if S.get(kunci) not in menu:
-            S[kunci] = "Beranda"
-        st.radio(f"Menu {peran}", list(menu), key=kunci, format_func=lambda k: f":material/{menu[k][0]}: {k}" + badge_notif(k), label_visibility="collapsed", width="stretch")
-    S.page = S[kunci]
-    st.markdown(f'<div class="ro ro-bar"><b>TAMPILAN BACA-SAJA</b><span>Anda melihat tampilan {peran}' + (f" atas nama {html.escape(CU['nama'])}" if target else "") +
-                '. Tombol aksi dinonaktifkan dan tidak ada perubahan yang disimpan.</span></div>', unsafe_allow_html=True)
-    S["_baca_saja"] = True
     try:
-        menu[S.page][1]()
-    except Exception as ex:
-        if os.environ.get("ECOLEDGER_DEBUG"):
-            raise
-        catat_error_asli(ex, f"Tampilan {peran}: {S.page}", asli)
-        st.error("Halaman ini gagal ditampilkan dalam mode pemantauan. Catatannya sudah disimpan di Riwayat error.")
+        CU = next(u for u in D["users"] if u["email"] == target)
+        NOTIF_BELUM = sum(1 for n in D.get("notif", []) if n["to"] == CU["email"] and not n["baca"])
+        menu = izin.menu_untuk(CU, PENGURUS) if peran == "Pengurus" else PAGES[peran]
+        with st.sidebar:
+            st.markdown(f'<div class="sec"><b>Menu {peran}</b></div>', unsafe_allow_html=True)
+            if S.get(kunci) not in menu:
+                S[kunci] = "Beranda"
+            st.radio(f"Menu {peran}", list(menu), key=kunci, format_func=lambda k: f":material/{menu[k][0]}: {k}" + badge_notif(k), label_visibility="collapsed", width="stretch")
+        S.page = S[kunci]
+        st.markdown(f'<div class="ro ro-bar"><b>TAMPILAN BACA-SAJA</b><span>Anda melihat tampilan {peran} atas nama {html.escape(CU["nama"])}. Tombol aksi dinonaktifkan dan tidak ada perubahan yang disimpan.</span></div>', unsafe_allow_html=True)
+        S["_baca_saja"] = True
+        try:
+            menu[S.page][1]()
+        except Exception as ex:
+            if os.environ.get("ECOLEDGER_DEBUG"):
+                raise
+            catat_error_asli(ex, f"Tampilan {peran}: {S.page}", asli)
+            st.error("Halaman ini gagal ditampilkan dalam mode pemantauan. Catatannya sudah disimpan di Riwayat error.")
     finally:
         S["_baca_saja"] = False
         D = asli  # kembalikan ke data asli: simpan_jika_berubah() hanya melihat ST["db"], salinan dibuang
+        CU = cu_asli
 
 
 def catat_error_asli(exc, halaman, db):
@@ -5161,7 +5346,9 @@ def jalankan_pemantau():
     S["_baca_saja"] = False
     with st.sidebar:
         brand()
-        st.markdown('<span class="chip">PEMANTAU</span>', unsafe_allow_html=True)
+        st.markdown('<div class="pm-lbl"><b>PEMANTAU APLIKASI</b><span>Akses hanya-baca · tidak dapat mengubah data</span></div>'
+                    '<style>.pm-lbl{background:linear-gradient(135deg,#0B3D2B,#1A6B47);border:1px solid rgba(184,230,75,.45);border-radius:12px;padding:.55rem .75rem;margin:.1rem 0 .7rem}'
+                    '.pm-lbl b{display:block;color:#fff!important;font-size:.8rem;letter-spacing:.06em}.pm-lbl span{display:block;color:#E6F6EC!important;font-size:.74rem;margin-top:.1rem}</style>', unsafe_allow_html=True)
         if S.get("nav_Pemantau") not in MENU_PEMANTAU:
             S["nav_Pemantau"] = "Monitoring Aplikasi"
         st.radio("Menu", list(MENU_PEMANTAU), key="nav_Pemantau", format_func=lambda k: f":material/{MENU_PEMANTAU[k]}: {k}", label_visibility="collapsed", width="stretch")
@@ -5184,16 +5371,19 @@ def jalankan_pemantau():
 
 def keluar_sesi():
     S.page = "Beranda"
-    for k in [k for k in S if str(k).startswith("nav_")]:
+    for k in [k for k in S if str(k).startswith(("nav_", "lihat_pilih_"))]:
         S.pop(k)
-    S.pop("uid", None)
-    S.pop("pemantau", None)
+    for k in ("uid", "pemantau", "login_role", "_pm_terakhir", "_baca_saja", "detail", "goto"):
+        S.pop(k, None)
+    S["awal"] = "akun"  # setelah keluar: kembali ke halaman pemilihan akun
+    _param_akun(None)
     st.rerun()
 
 
 CU = masuk()
 if CU:
-    S["awal"] = "intro"  # penambahan: setelah masuk atau keluar, alur pengunjung kembali dimulai dari halaman Intro
+    S["awal"] = "intro"  # setelah masuk, alur pengunjung dimulai dari Intro; keluar_sesi() mengarahkan ke pemilihan akun
+    _param_akun(None)
 if not CU:
     halaman_awal()  # Intro -> Pilih jenis akun -> formulir login
     st.stop()
@@ -5204,6 +5394,8 @@ if CU.get("wajib_ganti"):
     ganti_pin_form(True)
     if st.button("Keluar"):
         S.pop("uid", None)
+        S.pop("login_role", None)
+        S["awal"] = "akun"
         st.rerun()
     st.stop()
 

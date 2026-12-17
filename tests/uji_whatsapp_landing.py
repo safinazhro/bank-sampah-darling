@@ -230,8 +230,8 @@ for p in ("Pengurus", "Nasabah", "Pengepul"):
     cek(f"F12 pilihan {p} mengarah ke login {p} (tombol Masuk sebagai {p} + isian email/sandi)",
         any(b.label == "Masuk" for b in a_.button) and [x.label for x in a_.text_input] == ["Nama Lengkap", "Nomor WhatsApp", "PIN"] and a_.session_state["login_role"] == p)
 a_ = sesi(); tombol(a_, "Masuk ke Aplikasi").click(); a_.run(); tombol(a_, key="lp_pilih_Nasabah").click(); a_.run()
-tombol(a_, "Pilih jenis akun lain").click(); a_.run()
-cek("F13 tombol 'Pilih jenis akun lain' kembali ke pilihan akun", tombol(a_, "Masuk sebagai Pengepul") is not None)
+tombol(a_, "Kembali").click(); a_.run()
+cek("F13 tombol 'Kembali' di halaman login kembali ke pilihan akun", tombol(a_, "Masuk sebagai Pengepul") is not None)
 
 print("=== G. Login dan hak akses")
 for peran, email, harus in [("Pengurus", P1, "Input Setoran"), ("Nasabah", A, "Persetujuan Setoran"), ("Pengepul", G, "Perkiraan Stok")]:
@@ -251,7 +251,7 @@ snap = json.dumps(baca_db()["users"], sort_keys=True)
 cek("G7 akun pengguna (nama, PIN, peran) tidak berubah oleh login/landing", all(u["pin"].startswith("scrypt$") for u in baca_db()["users"]) and len(baca_db()["users"]) == 4)
 a_ = masuk_lewat_alur("Nasabah", A, PW)
 next(b for b in a_.sidebar.button if b.label == "Keluar").click(); a_.run()
-cek("G8 setelah Keluar kembali ke halaman Intro", tombol(a_, "Masuk ke Aplikasi") is not None and not a_.sidebar.radio)
+cek("G8 setelah Keluar kembali ke halaman pemilihan akun (v2.3)", tombol(a_, "Masuk sebagai Pengurus") is not None and not a_.sidebar.radio and "login_role" not in a_.session_state)
 a_ = sesi(); a_.session_state["uid"] = "tidak@ada.id"; a_.run()
 cek("G9 uid palsu/tidak terdaftar tidak membuka dashboard", tombol(a_, "Masuk ke Aplikasi") is not None and not a_.sidebar.radio)
 a_ = sesi(); a_.session_state["page"] = "Data Pengguna"; a_.run()

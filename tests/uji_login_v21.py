@@ -418,8 +418,8 @@ P = a
 cek("8.5 Safina Zahra masuk dan membuka Monitoring Aplikasi", not P.exception and P.session_state["pemantau"] and "Monitoring Aplikasi" in menu(P) and any("Monitoring Aplikasi" in str(h.value) for h in list(P.header) + list(P.subheader) + list(P.markdown)), (P.exception, menu(P)))
 cek("8.6 menu Pemantau: Monitoring, Aktivitas, Tampilan Pengurus/Nasabah/Pengepul, Riwayat Pembaruan", all(m in menu(P) for m in ("Monitoring Aplikasi", "Aktivitas & Error", "Tampilan Pengurus", "Tampilan Nasabah", "Tampilan Pengepul", "Riwayat Pembaruan")), menu(P))
 txt = " ".join(str(m.value) for m in P.markdown)
-cek("8.7 Monitoring menampilkan jumlah Pengurus, Nasabah, Pengepul, status aplikasi, versi, transaksi terbaru, aktivitas, login", all(k in txt for k in ("Akun Pengurus", "Nasabah terdaftar", "Pengepul", "Status aplikasi", "Versi", "Transaksi terbaru", "Aktivitas terbaru", "Riwayat login terbaru", "Error terakhir")) and "3 aktif / 3" in txt and "4 aktif / 4" in txt, txt[:600])
-cek("8.8 Monitoring: status penyimpanan/database tampil", "Koneksi penyimpanan" in txt and "Terhubung" in txt)
+cek("8.7 Monitoring menampilkan jumlah Pengurus, Nasabah, Pengepul, status aplikasi, versi, transaksi terbaru, aktivitas, login", all(k in txt for k in ("Total akun Pengurus", "Total akun Nasabah", "Total akun Pengepul", "Akun aktif", "Akun nonaktif", "Versi aplikasi", "Transaksi terbaru", "Aktivitas perubahan data", "Riwayat login", "Riwayat error aplikasi", "Setoran Tabungan", "Setoran Tunai", "Setoran Sedekah", "Sedekah belum disalurkan")), txt[:600])
+cek("8.8 Monitoring: status penyimpanan/database tampil", "Status koneksi database" in txt and "Terhubung" in txt and "Latensi koneksi" in txt and "Integritas data" in txt)
 cek("8.9 Pemantau bukan akun di data pengguna", all(u["email"] != "safinaznah@gmail.com" for u in baca()["users"]))
 snap = {k: json.dumps(v, sort_keys=True) for k, v in baca().items() if k not in ("audit", "audit_seq", "login_log", "versi_log", "error_log", "seq")}
 def ke(P, nav):
