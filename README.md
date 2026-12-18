@@ -8,11 +8,7 @@
 
 Proyek mata kuliah **Sains Data Industri**, Program Studi Sains Data,
 Institut Teknologi Sains Bandung (ITSB), Semester 3 (Ganjil 2026/2027).
-<<<<<<< HEAD
-Disusun oleh **Kelompok 11**. Versi aplikasi: **2.4**.
-=======
 Disusun oleh **Kelompok 11**. 
->>>>>>> 07a713e4f96c0b4493a1574335f0d91f1816928b
 
 ## Tautan dan Berkas
 | No | Keterangan | Lokasi |
@@ -191,35 +187,3 @@ ditampilkan ke pengujian. Jangan dipakai di server produksi.
   oleh Pengurus melalui aplikasi (Data Pengguna atau Import Data Nasabah) agar data pribadi nasabah terlindungi.
 - Akun Pemantau hanya dapat melihat. Tampilan Pengurus, Nasabah, dan Pengepul di akun itu memakai
   salinan data, sehingga pemantauan tidak mengubah transaksi, saldo, maupun data pengguna.
-<<<<<<< HEAD
-
-## Akun Pemantau (tim pembuat) dan cara mengaktifkannya
-Akun Pemantau **hanya-baca** dan terpisah dari akun Pengurus. Ia tidak memakai tabel akun, melainkan Secrets, dan hanya menerima **hash** kata sandi
-(kata sandi teks biasa tidak diterima). Tidak ada kata sandi atau hash di source code.
-
-1. Di komputer Anda: `python tools/buat_hash_pemantau.py`. Isi email, nama, dan kata sandi (minimal 10 karakter). Skrip mencetak tiga baris:
-   ```toml
-   PEMANTAU_EMAIL = "safinaznah@gmail.com"
-   PEMANTAU_NAMA = "Safina Zahra"
-   PEMANTAU_PASSWORD_HASH = "scrypt$....$...."
-   ```
-2. **Streamlit Community Cloud:** *Manage app* -> *Settings* -> *Secrets*. Tempel ketiga baris di **paling atas** (sebelum judul bagian `[...]` apa pun), simpan, lalu **Reboot app**.
-3. **Lokal:** simpan ketiga baris di `.streamlit/secrets.toml` (berkas ini tidak boleh diunggah ke GitHub), lalu `streamlit run app.py`.
-4. Buka Beranda -> **Akses tim pemeliharaan** (bagian bawah halaman awal). Bila konfigurasi belum terbaca, halaman itu menampilkan status tiap kunci
-   (terbaca / belum) tanpa menampilkan nilainya.
-
-Keamanan: pembatasan 5 percobaan gagal (jeda 5 menit), pesan kesalahan selalu sama, dan setiap pembukaan tampilan dicatat. Selama sesi Pemantau melihat
-tampilan Pengurus/Nasabah/Pengepul, aplikasi memakai **salinan** data, tombol aksi dinonaktifkan, dan penyimpanan ke database serta pembuatan cadangan
-**ditolak di lapisan backend**. Pemantau tidak memakai PIN pengguna mana pun.
-
-## Navigasi (v2.4)
-- Setiap berpindah halaman (menu samping, tombol di dalam halaman, atau ganti akun pada tampilan Pemantau), halaman baru dimulai dari posisi paling atas.
-- Sidebar menutup otomatis setelah menu dipilih **hanya** pada layar HP/tablet (lebar 1024 px ke bawah); di laptop/desktop tetap terbuka.
-- Mekanismenya skrip kecil di `tema.JS_SIDEBAR` yang membaca penanda halaman dari Python. Jangan menulis karakter `<` di skrip itu: sanitizer HTML Streamlit
-  membuang seluruh skrip bila isinya mirip tag. Jangan juga menulis ekspresi berdiri sendiri di `app.py` (fitur "magic" Streamlit menampilkannya di layar).
-
-## Pengujian
-`python tests/uji_<nama>.py` untuk tiap berkas di `tests/` (memakai SQLite sementara). Berkas baru: `tests/uji_v24.py`.
-
-=======
->>>>>>> 07a713e4f96c0b4493a1574335f0d91f1816928b
