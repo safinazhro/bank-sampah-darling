@@ -208,7 +208,7 @@ import re
 def tanpa_gambar(x): return re.sub(r"data:image/[a-z]+;base64,[A-Za-z0-9+/=]+", "", x)
 t = teks(at)
 cek("F1 alamat dibuka: halaman Intro muncul lebih dulu (tanpa error)", "Selamat Datang di EcoLedger Darling" in t and not at.exception, at.exception)
-cek("F2 tombol Masuk (header) dan Masuk ke Aplikasi ada", tombol(at, "Masuk") is not None and tombol(at, "Masuk ke Aplikasi") is not None)
+cek("F2 v2.4: header tanpa tombol Masuk/Panduan; hero punya Masuk ke Aplikasi dan Baca Panduan", tombol(at, "Masuk") is None and tombol(at, "Panduan") is None and tombol(at, "Masuk ke Aplikasi") is not None and tombol(at, "Baca Panduan") is not None)
 cek("F3 Intro bisa dibuka tanpa login: tanpa sidebar/menu dashboard", not at.sidebar.radio)
 for bagian in ("Tentang EcoLedger Darling", "Lebih mudah untuk semua pihak", "Pengguna EcoLedger Darling", "Pencatatan Setoran Lebih Mudah", "Pengelolaan Saldo", "Pengelolaan Transaksi",
                "Informasi Lebih Terstruktur", "Pengurus bertugas", "Nasabah dapat melihat", "Pengepul dapat melihat", "sistem informasi Bank Sampah Darling Berseri"):
@@ -223,8 +223,8 @@ cek("F8 tombol Masuk ke Aplikasi membuka halaman pilihan jenis akun", all(tombol
 cek("F9 halaman pilihan jenis akun tidak menampilkan data internal", not [x for x in ("Nakeisha", "pengurus@uji.id", "NSB-", "Rp") if x in tanpa_gambar(teks(at))])
 tombol(at, "Kembali").click(); at.run()
 cek("F10 tombol Kembali ke Intro", "Selamat Datang di EcoLedger Darling" in teks(at))
-tombol(at, "Masuk").click(); at.run()
-cek("F11 tombol Masuk (header) juga membuka pilihan jenis akun", tombol(at, "Masuk sebagai Nasabah") is not None)
+tombol(at, "Masuk ke Aplikasi").click(); at.run()
+cek("F11 v2.4: halaman pilihan akun tanpa tombol Panduan berulang", tombol(at, "Masuk sebagai Nasabah") is not None and tombol(at, "Panduan") is None)
 for p in ("Pengurus", "Nasabah", "Pengepul"):
     a_ = sesi(); tombol(a_, "Masuk ke Aplikasi").click(); a_.run(); tombol(a_, key=f"lp_pilih_{p}").click(); a_.run()
     cek(f"F12 pilihan {p} mengarah ke login {p} (tombol Masuk sebagai {p} + isian email/sandi)",

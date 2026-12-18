@@ -7,7 +7,9 @@ os.chdir(ROOT); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 
 os.environ["ECOLEDGER_DEBUG"] = "1"
 os.environ["HAK_AKSES_PENGURUS"] = "bertingkat"  # uji ini memeriksa level Pengurus; bawaan produksi adalah sama rata
 DB = os.path.join(tempfile.mkdtemp(), "p.db"); os.environ["BANKSAMPAH_DB"] = DB
-os.environ["PEMANTAU_PASSWORD"] = "Sandi-Uji-Pemantau-1"
+import hashlib as _h
+_salt = bytes.fromhex("a1b2c3d4e5f60718293a4b5c6d7e8f90")
+os.environ["PEMANTAU_PASSWORD_HASH"] = "scrypt$" + _salt.hex() + "$" + _h.scrypt("Sandi-Uji-Pemantau-1".encode(), salt=_salt, n=2**14, r=8, p=1).hex()
 os.environ["PEMANTAU_EMAIL"] = "safinaznah@gmail.com"
 os.environ.pop("setup_kode", None); os.environ.pop("SETUP_KODE", None)
 import streamlit as st
@@ -486,7 +488,7 @@ a = sesi(K["utama"])
 cek("8.26 Pengurus tidak punya menu Monitoring/Tampilan", not any("Monitoring" in m or "Tampilan" in m for m in menu(a)))
 a = baru(); a.session_state["uid"] = "safinaznah@gmail.com"; a.session_state["pemantau"] = False; a.run()
 cek("8.27 uid Pemantau tanpa penanda sesi Pemantau tidak memberi akses", "uid" not in a.session_state or not a.sidebar.radio)
-a = baru(); a.session_state["uid"] = "safinaznah@gmail.com"; a.session_state["pemantau"] = True; os.environ["PEMANTAU_PASSWORD"] = ""; a.run(); os.environ["PEMANTAU_PASSWORD"] = "Sandi-Uji-Pemantau-1"
+a = baru(); a.session_state["uid"] = "safinaznah@gmail.com"; a.session_state["pemantau"] = True; _hs = os.environ.pop("PEMANTAU_PASSWORD_HASH"); a.run(); os.environ["PEMANTAU_PASSWORD_HASH"] = _hs
 cek("8.28 tanpa konfigurasi rahasia Pemantau, sesi Pemantau tidak berlaku", not a.sidebar.radio)
 
 # ======================================================================

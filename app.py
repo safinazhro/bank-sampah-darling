@@ -325,9 +325,16 @@ Dipakai oleh halaman Pemantauan. Tambahkan entri baru di paling atas setiap kali
 dan naikkan VERSI.
 """
 
-    VERSI = "2.2.0"
+    VERSI = "2.4.0"
 
     RIWAYAT = [
+        ("2.4.0", "2026-12-18", "Navigasi lebih ringkas, scroll ke atas, dan penguatan akses Pemantau",
+         ["Header halaman awal hanya menampilkan identitas aplikasi; tombol Masuk ke Aplikasi dan Baca Panduan hanya ada di bagian hero.",
+          "Halaman login menampilkan identitas jenis akun yang dipilih dengan kontras tulisan yang lebih jelas; pemilihan jenis akun tetap satu kali.",
+          "Setiap perpindahan halaman (menu samping maupun tombol di dalam halaman) selalu terbuka dari posisi paling atas.",
+          "Sidebar menutup otomatis setelah menu dipilih hanya pada HP dan tablet; di laptop/desktop tetap terbuka.",
+          "Pemantau: pemeriksaan konfigurasi Secrets yang menunjukkan bagian mana yang belum terbaca (tanpa menampilkan nilainya), daftar akun pada Tampilan Pengurus/Nasabah/Pengepul.",
+          "Pemantau: penyimpanan data ke database diblokir di lapisan backend selama sesi sedang melihat tampilan baca-saja."]),
         ("2.2.0", "2026-12-09", "Metode Tabungan, Tunai, dan Sedekah; desain kartu hijau",
          ["Input Setoran punya tiga metode: Tabungan (masuk saldo), Tunai (dibayar langsung, saldo tidak bertambah), dan Sedekah (dana untuk masjid).",
           "Pembayaran Tunai dicatat dengan tanggal dan status Belum dibayar / Sudah dibayar; dapat dibatalkan bila salah catat.",
@@ -667,7 +674,7 @@ a{color:var(--emerald)}
 .tbl th{background:var(--gr-b)!important;color:#fff!important;border-bottom:0!important}
 .tbl tr:hover td{background:#F0F7EE!important}
 /* kartu yang memuat formulir/isian: gradasi hijau lembut, tulisan gelap */
-[data-testid="stMain"] [data-testid="stExpander"],[class*="st-key-trx"],[class*="st-key-wrq"],[class*="st-key-opsi"],[class*="st-key-jbox"],[class*="st-key-loginbox"],[class*="st-key-kartu"],[class*="st-key-srow"]{
+[data-testid="stMain"] [data-testid="stExpander"],[class*="st-key-trx"],[class*="st-key-wrq"],[class*="st-key-opsi"],[class*="st-key-jbox"],[class*="st-key-loginbox"],[class*="st-key-kartu"],[class*="st-key-srow"],[class*="st-key-jrow"]{
  background:var(--gr-soft)!important;border:1px solid #BFD6C0!important;border-radius:18px!important;box-shadow:0 1px 3px rgba(18,63,44,.08),0 8px 20px rgba(18,63,44,.08)!important;transition:box-shadow .2s ease,transform .2s ease}
 [data-testid="stMain"] [data-testid="stExpander"]:hover,[class*="st-key-trx"]:hover,[class*="st-key-wrq"]:hover,[class*="st-key-opsi"]:hover,[class*="st-key-kartu"]:hover{box-shadow:0 3px 6px rgba(18,63,44,.10),0 14px 28px rgba(18,63,44,.14)!important;transform:translateY(-1px)}
 [data-testid="stMain"] [data-testid="stExpander"] details>summary{background:var(--gr-b);color:#fff!important;border-radius:17px 17px 0 0;padding:.7rem 1rem}
@@ -686,6 +693,93 @@ a{color:var(--emerald)}
 [data-testid="stExpandSidebarButton"]:focus-visible{outline:3px solid var(--lime)!important;outline-offset:2px}
 @media(max-width:1024px){.block-container{padding-top:4.4rem!important}}
 @media(max-width:640px){.card b{font-size:1.1rem}.kc{min-height:7.4rem}}
+/* ======================================================================
+   v2.5: Rincian Sampah (Input Setoran dan Kelola Setoran). Tiap baris = satu wadah (kunci srow...) berisi 4 elemen BERURUTAN:
+   (1) pilihan jenis, (2) jumlah, (3) info harga, (4) tombol Hapus. Ditata dengan CSS grid (bukan kolom Streamlit) supaya
+   sejajar, tinggi kontrol sama (2,75 rem), dan tidak bertumpuk. HP: jenis penuh / jumlah + Hapus / info harga.
+   ====================================================================== */
+:root{--ctl:2.75rem}
+.sr-head{display:none}
+.stElementContainer:has(.sr-head){display:none}
+[class*="st-key-srow"]{display:grid!important;align-items:center;gap:.6rem .8rem!important;padding:.8rem .95rem!important;margin-bottom:.1rem;
+ grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"jenis jenis" "qty hapus" "info info"}
+[class*="st-key-srow"]>.stElementContainer{min-width:0;width:auto!important;margin:0!important}
+[class*="st-key-srow"]>.stElementContainer:nth-child(1){grid-area:jenis}
+[class*="st-key-srow"]>.stElementContainer:nth-child(2){grid-area:qty}
+[class*="st-key-srow"]>.stElementContainer:nth-child(3){grid-area:info}
+[class*="st-key-srow"]>.stElementContainer:nth-child(4){grid-area:hapus;justify-self:end}
+[class*="st-key-srow"] [data-testid="stSelectbox"]>div:not([data-testid]),[class*="st-key-srow"] [data-testid="stSelectbox"] [role="group"],[class*="st-key-srow"] [data-testid="stNumberInputContainer"]{min-height:var(--ctl);height:var(--ctl);box-sizing:border-box}
+[class*="st-key-srow"] [data-testid="stNumberInputField"]{height:100%;min-height:0;font-variant-numeric:tabular-nums;font-weight:600;padding-right:.4rem}
+[class*="st-key-srow"] [data-testid="stSelectbox"] input{min-height:0;height:100%}
+[class*="st-key-srow"] [data-testid="InputInstructions"]{display:none!important}
+[class*="st-key-srow"] [data-testid="stMarkdownContainer"]{margin-bottom:0!important}
+[class*="st-key-srow"] [data-testid="stNumberInputStepDown"],[class*="st-key-srow"] [data-testid="stNumberInputStepUp"]{
+ width:2.6rem;height:100%;min-height:0;border-left:1px solid #C9D6C5;background:#F1F6EE;color:var(--forest);cursor:pointer}
+[class*="st-key-srow"] [data-testid="stNumberInputStepDown"]:hover:not(:disabled),[class*="st-key-srow"] [data-testid="stNumberInputStepUp"]:hover:not(:disabled){background:var(--mint)}
+[class*="st-key-srow"] [data-testid="stNumberInputStepDown"] svg,[class*="st-key-srow"] [data-testid="stNumberInputStepUp"] svg{width:.8rem;height:.8rem}
+[class*="st-key-srow"] [data-testid="stNumberInputStepDown"]:disabled{opacity:.45;cursor:not-allowed}
+.sr-info{display:flex;flex-direction:row;justify-content:space-between;align-items:baseline;gap:.2rem .8rem;flex-wrap:wrap;margin:0;padding:.05rem .15rem;line-height:1.3}
+.sr-info .sr-h{font-weight:700;font-size:.95rem;color:var(--forest);font-variant-numeric:tabular-nums}
+.sr-info .sr-h em{font-style:normal;font-weight:500;color:var(--mute)}
+.sr-info .sr-s{font-size:.85rem;color:var(--mute);font-variant-numeric:tabular-nums}
+.sr-info .sr-s b{color:#1B6B3F;font-weight:800;font-size:.95rem}
+.sr-info.sr-kosong .sr-h{color:var(--mute);font-weight:600}
+[class*="st-key-srow"] .stButton>button{width:auto!important;min-height:var(--ctl);padding:0 1rem;gap:.35rem;font-weight:700;color:#8E3326;background:#fff;border:1px solid #E3C5BE}
+[class*="st-key-srow"] .stButton>button p{color:#8E3326;white-space:nowrap}
+[class*="st-key-srow"] .stButton>button:hover{background:#FCEEEB;border-color:#C9786B;color:#8E3326}
+[class*="st-key-srow"] .stButton>button [data-testid="stIconMaterial"]{font-size:1.15rem;width:1.15rem;height:1.15rem}
+/* tombol Tambah Item (sekunder tegas) dan Jenis baru (tersier, garis putus-putus), berjajar rapi, seukuran */
+[class*="st-key-barisbtn"]{display:flex!important;flex-direction:row!important;flex-wrap:wrap;align-items:center;gap:.6rem!important;margin:.3rem 0 .5rem}
+[class*="st-key-barisbtn"]>.stElementContainer{width:auto!important;flex:0 0 auto;margin:0!important}
+[class*="st-key-barisbtn"] .stButton>button{width:auto!important;min-height:var(--ctl);padding:0 1.2rem;gap:.4rem}
+[data-testid="stMain"] [class*="st-key-barisbtn_add"] [data-testid="stBaseButton-secondary"]{background:var(--mint);border:1px solid var(--emerald);color:var(--forest);font-weight:800}
+[data-testid="stMain"] [class*="st-key-barisbtn_add"] [data-testid="stBaseButton-secondary"]:hover{background:#D3E8D5;border-color:var(--forest)}
+[data-testid="stMain"] [class*="st-key-barisbtn_add"] [data-testid="stBaseButton-tertiary"]{background:transparent;border:1px dashed #86A98D;color:#1B6B3F;font-weight:700}
+[data-testid="stMain"] [class*="st-key-barisbtn_add"] [data-testid="stBaseButton-tertiary"]:hover{background:var(--mist);border-color:var(--emerald);color:var(--forest)}
+[class*="st-key-jbox"]{padding:1rem 1.1rem!important}
+@media(min-width:641px) and (max-width:779px){
+ [class*="st-key-srow"]{grid-template-columns:minmax(0,1fr) minmax(10rem,12rem) auto;grid-template-areas:"jenis qty hapus" "info info info"}
+}
+@media(min-width:780px) and (max-width:1024px),(min-width:1100px){
+ [class*="st-key-srow"]{grid-template-columns:minmax(0,2.3fr) 11.5rem minmax(9.5rem,1.2fr) 6.75rem;grid-template-areas:"jenis qty info hapus"}
+ [class*="st-key-srow"]>.stElementContainer:nth-child(4){justify-self:stretch}
+ [class*="st-key-srow"] .stButton>button{width:100%!important;padding:0 .6rem}
+ .sr-info{flex-direction:column;justify-content:center;align-items:flex-start;gap:.1rem;flex-wrap:nowrap;padding:0 .1rem}
+ .stElementContainer:has(.sr-head){display:block}
+ .sr-head{display:grid;grid-template-columns:minmax(0,2.3fr) 11.5rem minmax(9.5rem,1.2fr) 6.75rem;gap:.8rem;padding:0 calc(.95rem + 1px) 0;margin:0 0 -.45rem;
+  font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+ .sr-head span{min-width:0;padding-left:.1rem}
+}
+/* v2.5: daftar Jenis Sampah & Harga (kunci jrow): nama | satuan | harga | tombol; HP: nama + satuan, lalu harga + tombol */
+[class*="st-key-jrow"]{display:grid!important;align-items:center;gap:.5rem .8rem!important;padding:.7rem .95rem!important;margin-bottom:.1rem;
+ grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nama satuan" "harga tombol"}
+[class*="st-key-jrow"]>.stElementContainer{min-width:0;width:auto!important;margin:0!important}
+[class*="st-key-jrow"]>.stElementContainer:nth-child(1){grid-area:nama}
+[class*="st-key-jrow"]>.stElementContainer:nth-child(2){grid-area:satuan;justify-self:end;color:var(--mute)}
+[class*="st-key-jrow"]>.stElementContainer:nth-child(3){grid-area:harga}
+[class*="st-key-jrow"]>.stElementContainer:nth-child(4){grid-area:tombol;justify-self:end}
+[class*="st-key-jrow"] [data-testid="stMarkdownContainer"]{margin-bottom:0!important}
+[class*="st-key-jrow"] p{margin:0}
+[class*="st-key-jrow"] [data-testid="stNumberInputContainer"]{min-height:var(--ctl);height:var(--ctl);box-sizing:border-box}
+[class*="st-key-jrow"] [data-testid="stNumberInputField"]{height:100%;min-height:0;font-weight:600;font-variant-numeric:tabular-nums}
+[class*="st-key-jrow"] [data-testid="InputInstructions"]{display:none!important}
+[class*="st-key-jrow"] .stButton>button{width:auto!important;min-height:var(--ctl);padding:0 1rem}
+@media(min-width:641px){
+ [class*="st-key-jrow"]{grid-template-columns:minmax(0,2fr) 9rem minmax(10rem,1.4fr) 9rem;grid-template-areas:"nama satuan harga tombol"}
+ [class*="st-key-jrow"]>.stElementContainer:nth-child(2){justify-self:start}
+ [class*="st-key-jrow"]>.stElementContainer:nth-child(4){justify-self:stretch}
+ [class*="st-key-jrow"] .stButton>button{width:100%!important}
+}
+.grid{margin-bottom:.9rem}
+/* judul bagian seragam (sebelumnya st.header/st.subheader lebih besar daripada judul bagian lain) dan keterangan berkontras cukup */
+[data-testid="stMain"] h2,[data-testid="stMain"] h3{font-size:1.15rem!important;font-weight:700!important;line-height:1.3!important;color:var(--forest)!important;padding:.4rem 0 .2rem!important}
+[data-testid="stMain"] [data-testid="stCaptionContainer"],[data-testid="stMain"] [data-testid="stCaptionContainer"] *{color:#4A5B50!important;opacity:1!important}
+@media(max-width:640px){.grid .card:last-child:nth-child(odd){grid-column:1/-1}}
+@media(max-width:640px){
+ [class*="st-key-srow"]{padding:.75rem .75rem!important}
+ [class*="st-key-barisbtn"]>.stElementContainer{flex:1 1 0}
+ [class*="st-key-barisbtn"] .stButton>button{width:100%!important;padding:0 .6rem}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>"""
 
@@ -812,6 +906,18 @@ a{color:var(--emerald)}
  .st-key-lp_cta .stButton>button{width:100%}
 }
 @media(prefers-reduced-motion:reduce){.lp-daun,.lp-hero-logo img{animation:none!important}}
+/* v2.4: penanda halaman untuk skrip navigasi tidak boleh memakan tempat */
+.stElementContainer:has([data-eco-view]){display:none!important}
+/* v2.4: dua tombol hero: tinggi, bentuk, ikon, dan transisi sama; hijau lime (utama) dan transparan beraksen putih (sekunder) */
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"],[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-secondary"]{
+  min-height:3.2rem;padding:.6rem 1.7rem;border-radius:12px;font-size:1.02rem;font-weight:800;
+  transition:background-color .22s ease,border-color .22s ease,transform .22s ease,box-shadow .22s ease}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"]{background:#B8E64B;border:1px solid #B8E64B;color:#0B3D2B}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"] p,[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"] span{color:#0B3D2B;font-weight:700}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-secondary"]{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.42);color:#fff}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-secondary"] p,[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-secondary"] span{color:#fff;font-weight:700}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-secondary"]:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.75);color:#fff;transform:translateY(-2px)}
+[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-primary"]:focus-visible,[data-testid="stMain"] .st-key-lp_hero [data-testid="stBaseButton-secondary"]:focus-visible{outline:3px solid #fff;outline-offset:2px}
 /* v2.3: kontras tulisan pada tiga card pilihan akun (gradasi hijau tetap). Putih untuk judul, putih lembut untuk deskripsi,
    hijau sangat muda untuk keterangan, tombol lime dengan tulisan hijau tua. */
 [class*="st-key-lp_k_"] .lp-kt{color:#FFFFFF!important;text-shadow:0 1px 2px rgba(5,30,20,.28)}
@@ -832,17 +938,54 @@ a{color:var(--emerald)}
     # sehingga state dan isian formulir tidak disentuh sama sekali. Tombol hamburger (stExpandSidebarButton) membuka sidebar kembali.
     JS_SIDEBAR = """<script>
 (function(){
-  if (window.__ecoSidebarOtomatis) return;
-  window.__ecoSidebarOtomatis = true;
-  function tutup(){
-    var sb = document.querySelector('[data-testid="stSidebar"]');
-    if (!sb || sb.getAttribute('data-collapsed') === 'true' || sb.getAttribute('aria-expanded') === 'false') return;
-    var b = sb.querySelector('[data-testid="stSidebarCollapseButton"] button') || sb.querySelector('[data-testid="stSidebarHeader"] button');
-    if (b) b.click();
+  // v2.4: (1) setiap perpindahan halaman dimulai dari posisi paling atas; (2) sidebar menutup otomatis setelah menu dipilih HANYA di HP/tablet.
+  // Tidak memicu rerun Streamlit dan tidak menyentuh state atau isian formulir. Pendengar dipasang sekali per halaman peramban.
+  if (window.__ecoNav) return;
+  window.__ecoNav = true;
+  var layarKecil = window.matchMedia('(max-width: 1024px)');
+  var terakhir = null, pengguna = false, antre = [], tutupTerakhir = 0;
+  function sidebar(){ return document.querySelector('[data-testid="stSidebar"]'); }
+  function terbuka(sb){
+    if (!sb) return false;
+    if (sb.getAttribute('aria-expanded') === 'false' || sb.getAttribute('data-collapsed') === 'true') return false;
+    var r = sb.getBoundingClientRect();
+    return r.width > 50 && r.right > 20;
   }
+  function tutupSidebar(){
+    if (!layarKecil.matches) return;                 // laptop/desktop: sidebar dibiarkan terbuka
+    var sb = sidebar();
+    if (!terbuka(sb) || 700 > Date.now() - tutupTerakhir) return;
+    var b = sb.querySelector('[data-testid="stSidebarCollapseButton"] button') || sb.querySelector('[data-testid="stSidebarHeader"] button');
+    if (b) { tutupTerakhir = Date.now(); b.click(); }
+  }
+  function keAtas(){
+    [document.querySelector('[data-testid="stMain"]'), document.querySelector('[data-testid="stAppViewContainer"]'),
+     document.querySelector('section.main'), document.scrollingElement].forEach(function(e){
+      if (e && e.scrollTop > 0) { try { e.scrollTo({top: 0, left: 0, behavior: 'instant'}); } catch (x) { e.scrollTop = 0; } }
+    });
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+  }
+  function mulaiKeAtas(){
+    pengguna = false;
+    antre.forEach(clearTimeout); antre = [];
+    // beberapa kali dalam ~1,6 detik: halaman baru dirender bertahap. Berhenti bila pengguna mulai menggulir sendiri.
+    [0, 80, 200, 400, 700, 1100, 1600].forEach(function(t){ antre.push(setTimeout(function(){ if (!pengguna) keAtas(); }, t)); });
+  }
+  ['wheel', 'touchmove', 'keydown'].forEach(function(ev){ document.addEventListener(ev, function(){ pengguna = true; }, {passive: true, capture: true}); });
+  // Python menaruh penanda tersembunyi (atribut data-eco-view) untuk halaman yang sedang tampil. Berubah = berpindah halaman (menu, tombol, atau akun lain).
+  // CATATAN: jangan menulis karakter kurang-dari di skrip ini; sanitizer HTML Streamlit membuang seluruh skrip bila teksnya mirip tag.
+  setInterval(function(){
+    var m = document.querySelector('[data-eco-view]');
+    var v = m ? m.getAttribute('data-eco-view') : null;
+    if (v === null || v === terakhir) return;
+    var pertama = terakhir === null;
+    terakhir = v;
+    mulaiKeAtas();
+    if (!pertama) tutupSidebar();
+  }, 120);
   document.addEventListener('click', function(e){
     var t = e.target;
-    if (t && t.closest && t.closest('[data-testid="stSidebar"] [data-testid="stRadioOption"]')) setTimeout(tutup, 220);
+    if (t && t.closest && t.closest('[data-testid="stSidebar"] [data-testid="stRadioOption"]')) setTimeout(tutupSidebar, 220);
   }, true);
 })();
 </script>"""
@@ -2078,8 +2221,19 @@ with ST["lock"]:
         D["versi_log"].append(dict(versi=versi.VERSI, waktu=now()))
 
 
+def _tulis_dilarang():
+    """True bila sesi ini sedang menampilkan tampilan baca-saja milik Pemantau. Dicek di SEMUA jalur tulis ke database
+    (simpan data, cadangan), jadi walaupun ada kode halaman yang lolos dari tombol yang dinonaktifkan, data produksi tidak bisa tertulis."""
+    try:
+        return bool(st.session_state.get("_baca_saja"))
+    except Exception:
+        return False
+
+
 def _pg_simpan(txt):
     """Simpan ke Postgres; sambung ulang sekali bila koneksi sudah diputus server (Neon tidur saat idle)."""
+    if _tulis_dilarang():
+        raise PermissionError("Penulisan ke database diblokir pada tampilan baca-saja Pemantau.")
     for percobaan in range(2):
         try:
             if ST["con"] is None or ST["con"].closed:
@@ -2114,6 +2268,8 @@ def _cad_sql(sql_pg, sql_lite, args=()):
 
 def cadangan_simpan(label, txt=None):
     """Simpan salinan data produksi ke tabel cadangan. Harian otomatis disimpan 14 terakhir, lainnya 20 terakhir. -> id atau None."""
+    if _tulis_dilarang():
+        raise PermissionError("Pembuatan cadangan diblokir pada tampilan baca-saja Pemantau.")
     txt = txt or json.dumps(ST["db"], ensure_ascii=False, sort_keys=True)
     with ST["lock"]:
         r = _cad_sql("INSERT INTO cadangan (waktu, label, data) VALUES (%s, %s, %s) RETURNING id",
@@ -2151,6 +2307,8 @@ def simpan_jika_berubah(ketat=False):
     # sehingga yang disimpan tetap hanya data produksi.)
     # Jika penyimpanan gagal (mis. koneksi putus), perubahan tetap ada di memori dan hash tidak diubah,
     # sehingga proses berikutnya otomatis mencoba menyimpan lagi. ST["gagal_simpan"] dipakai untuk menampilkan peringatan.
+    if _tulis_dilarang():  # tampilan baca-saja Pemantau: tidak pernah menyimpan apa pun
+        return
     try:
         txt = json.dumps(ST["db"], ensure_ascii=False, sort_keys=True)
         h = hashlib.sha256(txt.encode()).hexdigest()
@@ -2159,6 +2317,8 @@ def simpan_jika_berubah(ketat=False):
                 if ST["url"]:
                     _pg_simpan(txt)
                 else:
+                    if _tulis_dilarang():
+                        raise PermissionError("Penulisan ke database diblokir pada tampilan baca-saja Pemantau.")
                     ST["con"].execute("INSERT OR REPLACE INTO snapshot (id, data, diubah) VALUES (1, ?, ?)", (txt, now()))
                     ST["con"].commit()
             ST["hash"] = h
@@ -2382,21 +2542,28 @@ def form_rows(ctx, dep=None):
     pre = {i["jenis"]: i["harga"] for i in dep["items"]} if dep else {}
     names = [t["nama"] for t in D["types"] if t["aktif"] or t["nama"] in pre]
     items, seen, dup = [], set(), False
+    # judul kolom (hanya tampil di layar lebar; di HP susunan baris sudah jelas dari isiannya)
+    st.markdown('<div class="sr-head"><span>Jenis sampah</span><span>Berat / jumlah</span><span>Harga per satuan</span><span></span></div>', unsafe_allow_html=True)
     for rid in list(S[key]):
+        # Satu baris = satu wadah. Urutan elemen TETAP (pilihan jenis, jumlah, info harga, tombol Hapus) karena CSS menata
+        # keempatnya dengan grid berdasarkan urutan ini. Info harga selalu dirender (meski jenis belum dipilih) agar susunan tidak bergeser.
         with st.container(key=f"srow{ctx}_{rid}"):
-            c = st.columns([3, 2, 3, 2])
             kj, kq = f"j{rid}", f"q{rid}"
-            j = c[0].selectbox("Jenis", names, key=kj, label_visibility="collapsed", placeholder="Pilih jenis sampah", **({} if kj in S else {"index": None}))
-            q = c[1].number_input("Jumlah", min_value=0.0, step=0.5, format="%.2f", key=kq, label_visibility="collapsed", **({} if kq in S else {"value": 0.0}))
+            j = st.selectbox("Jenis", names, key=kj, label_visibility="collapsed", placeholder="Pilih jenis sampah", **({} if kj in S else {"index": None}))
+            q = st.number_input("Jumlah", min_value=0.0, step=0.5, format="%.2f", key=kq, label_visibility="collapsed", **({} if kq in S else {"value": 0.0}))
             if j:
                 t = tipe(j)
                 h = pre.get(j, t["harga"])
-                c[2].markdown(f'{t["satuan"]} · {rp(h)} → **{rp(q * h)}**' if q > 0 else f'{t["satuan"]} · {rp(h)}')
+                sat = html.escape(str(t["satuan"]))
+                sub = f'Subtotal <b>{rp(q * h)}</b>' if q > 0 else "Subtotal Rp0"
+                st.markdown(f'<div class="sr-info"><span class="sr-h">{rp(h)} <em>/ {sat}</em></span><span class="sr-s">{sub}</span></div>', unsafe_allow_html=True)
                 if q > 0:
                     dup = dup or j in seen
                     seen.add(j)
                     items.append(dict(jenis=j, satuan=t["satuan"], jml=q, harga=h))
-            if c[3].button("Hapus", key=f"x{rid}", icon=":material/delete:"):
+            else:
+                st.markdown('<div class="sr-info sr-kosong"><span class="sr-h">Pilih jenis sampah</span><span class="sr-s">Harga muncul di sini</span></div>', unsafe_allow_html=True)
+            if st.button("Hapus", key=f"x{rid}", icon=":material/delete:"):
                 S[key].remove(rid)
                 for k in (kj, kq):
                     S.pop(k, None)
@@ -2405,19 +2572,21 @@ def form_rows(ctx, dep=None):
                 st.rerun()
     if dup:
         st.warning("Ada jenis sampah yang dipilih dua kali. Gabungkan jumlahnya jadi satu baris.")
-    a, b, _ = st.columns([2, 2, 4])
-    if a.button("Tambah Item", icon=":material/add:", key=f"add{ctx}"):
-        add_row(key, None)
-        st.rerun()
-    if b.button("Jenis baru", icon=":material/add_circle:", key=f"jb{ctx}"):
-        S.jb = not S.get("jb", False)
+    with st.container(key=f"barisbtn_add{ctx}"):
+        if st.button("Tambah Item", icon=":material/add:", key=f"add{ctx}"):
+            add_row(key, None)
+            st.rerun()
+        if st.button("Jenis baru", icon=":material/add_circle:", key=f"jb{ctx}", type="tertiary"):
+            S.jb = not S.get("jb", False)
     if S.get("jb"):
         with st.container(border=True, key=f"jbox{ctx}"):
             n = st.text_input("Nama jenis sampah", key=f"jn{ctx}")
             u = st.radio("Satuan", ["kg", "pcs"], horizontal=True, key=f"ju{ctx}")
             h = st.number_input("Harga beli dari nasabah (Rp)", min_value=0, step=100, key=f"jh{ctx}")
-            s1, s2, _ = st.columns([1, 1, 4])
-            if s1.button("Simpan", type="primary", key=f"js{ctx}"):
+            with st.container(key=f"barisbtn_jb{ctx}"):
+                simpan_jb = st.button("Simpan", type="primary", key=f"js{ctx}")
+                batal_jb = st.button("Batal", key=f"jx{ctx}")
+            if simpan_jb:
                 if not n.strip() or any(t["nama"].lower() == n.strip().lower() for t in D["types"]):
                     st.error("Nama kosong atau sudah ada.")
                 else:
@@ -2426,7 +2595,7 @@ def form_rows(ctx, dep=None):
                     audit("Tambah jenis sampah", f"{n.strip()} · {rp(h)} per {u}")
                     S.jb = False
                     st.rerun()
-            if s2.button("Batal", key=f"jx{ctx}"):
+            if batal_jb:
                 S.jb = False
                 st.rerun()
     return items, bool(items) and not dup
@@ -3257,19 +3426,20 @@ def pg_jenis():
     head("Jenis Sampah & Harga")
     st.caption("Harga baru hanya berlaku untuk setoran berikutnya. Setoran lama tetap memakai harga saat dibuat.")
     used = {i["jenis"] for d in D["dep"] for i in d["items"]}
-    for t in D["types"]:
-        c = st.columns([3, 2, 2, 2])
-        c[0].markdown(f'**{t["nama"]}** ' + ("" if t["aktif"] else pill("Nonaktif")), unsafe_allow_html=True)
-        c[1].write(f'per {t["satuan"]}' + (" (terkunci)" if t["nama"] in used else ""))
-        h = c[2].number_input("Harga", min_value=0, step=100, value=int(t["harga"]), key=f'h{t["nama"]}', label_visibility="collapsed")
-        if h != t["harga"]:
-            D["hist"].append(dict(waktu=now(), jenis=t["nama"], lama=t["harga"], baru=int(h), oleh=CU["nama"]))
-            audit("Ubah harga sampah", f"{t['nama']}: {rp(t['harga'])} menjadi {rp(h)}")
-            t["harga"] = int(h)
-        if c[3].button("Nonaktifkan" if t["aktif"] else "Aktifkan", key=f'n{t["nama"]}'):
-            t["aktif"] = not t["aktif"]
-            audit("Aktifkan jenis sampah" if t["aktif"] else "Nonaktifkan jenis sampah", t["nama"])
-            st.rerun()
+    for ti, t in enumerate(D["types"]):
+        # satu wadah per jenis; urutan elemen tetap (nama, satuan, harga, tombol) karena CSS (kunci jrow) menatanya dengan grid
+        with st.container(key=f"jrow{ti}"):
+            st.markdown(f'**{t["nama"]}** ' + ("" if t["aktif"] else pill("Nonaktif")), unsafe_allow_html=True)
+            st.write(f'per {t["satuan"]}' + (" (terkunci)" if t["nama"] in used else ""))
+            h = st.number_input("Harga", min_value=0, step=100, value=int(t["harga"]), key=f'h{t["nama"]}', label_visibility="collapsed")
+            if h != t["harga"]:
+                D["hist"].append(dict(waktu=now(), jenis=t["nama"], lama=t["harga"], baru=int(h), oleh=CU["nama"]))
+                audit("Ubah harga sampah", f"{t['nama']}: {rp(t['harga'])} menjadi {rp(h)}")
+                t["harga"] = int(h)
+            if st.button("Nonaktifkan" if t["aktif"] else "Aktifkan", key=f'n{t["nama"]}'):
+                t["aktif"] = not t["aktif"]
+                audit("Aktifkan jenis sampah" if t["aktif"] else "Nonaktifkan jenis sampah", t["nama"])
+                st.rerun()
     with st.expander("Tambah jenis baru"):
         n = st.text_input("Nama jenis")
         u = st.radio("Satuan", ["kg", "pcs"], horizontal=True)
@@ -4735,21 +4905,34 @@ def _logo_img():
 
 
 _CSS_LOGIN = """<style>
-/* v2.3: halaman login: kontras tulisan dan tombol yang jelas, tanpa mengubah susunan */
-.lg span{color:#33503F!important;font-weight:600}
+/* v2.4: halaman login. Identitas jenis akun ada di panel hijau (putih di atas hijau tua), label formulir tegas, tombol hijau konsisten. */
+.lg{margin:.1rem 0 .8rem!important}
+.lg img{width:92px!important;max-width:30%!important;border-radius:18px!important;margin:0 auto .35rem!important}
+.lg b{font-size:1.2rem!important}
+.lg span{color:#33503F!important;font-weight:600;margin-top:.1rem!important}
 .lg em,.lg i{color:#3F5A49!important}
-[class*="st-key-rolebox"] h4{font-size:1.3rem!important;font-weight:800!important;color:#0B3D2B!important;line-height:1.3;margin:0 0 .2rem!important;padding:.1rem 0 0!important}
-.lg-ket{font-size:.97rem;color:#1F3A2B;line-height:1.55;padding-bottom:.35rem}
-.lg-info{display:inline-block;margin:0 0 .45rem;padding:.12rem .65rem;border-radius:99px;background:#0F4A33;color:#FFFFFF;font-size:.74rem;font-weight:700;letter-spacing:.02em}
+[class*="st-key-rolebox"]{background:linear-gradient(135deg,#0B3D2B 0%,#14573C 55%,#21834F 100%)!important;border:0!important;border-radius:16px!important;box-shadow:0 8px 20px rgba(11,61,43,.20)!important;padding:.8rem .85rem .95rem!important;gap:.25rem!important;overflow:visible!important}
+[class*="st-key-rolebox"] h4,[class*="st-key-rolebox"] h4 *{font-size:1.28rem!important;font-weight:800!important;color:#FFFFFF!important;line-height:1.3;margin:0 0 .2rem!important;padding:.1rem 0 0!important}
+.lg-ket{font-size:.97rem;color:#EAF7EF;line-height:1.55;padding:.1rem 0 .25rem}
+.lg-info{display:inline-block;margin:0 0 .45rem;padding:.14rem .7rem;border-radius:99px;background:#B8E64B;color:#0B3D2B;font-size:.74rem;font-weight:800;letter-spacing:.03em}
+[class*="st-key-loginbox"] [data-testid="stForm"]{border:1px solid #CFE0D4!important;background:#FFFFFF!important;border-radius:16px!important;padding:1.1rem 1.1rem .9rem!important}
 [class*="st-key-loginbox"] [data-testid="stWidgetLabel"] p,[class*="st-key-loginbox"] label p{color:#0F2A1D!important;font-weight:700!important}
+[class*="st-key-loginbox"] input{color:#0F2A1D!important}
 [class*="st-key-loginbox"] input::placeholder{color:#5C6E63!important;opacity:1!important}
 [class*="st-key-loginbox"] [data-testid="stCaptionContainer"],[class*="st-key-loginbox"] [data-testid="stCaptionContainer"] *{color:#3F5A49!important;opacity:1!important}
-[class*="st-key-loginbox"] [data-testid="stFormSubmitButton"] button{background:#1A6B47!important;border:1px solid #1A6B47!important;color:#FFFFFF!important;font-weight:700;min-width:7rem}
+[class*="st-key-loginbox"] [data-testid="stFormSubmitButton"] button{background:#1A6B47!important;border:1px solid #1A6B47!important;color:#FFFFFF!important;font-weight:700;min-width:7.5rem;min-height:2.8rem;transition:background-color .2s ease}
 [class*="st-key-loginbox"] [data-testid="stFormSubmitButton"] button p{color:#FFFFFF!important}
 [class*="st-key-loginbox"] [data-testid="stFormSubmitButton"] button:hover{background:#14543B!important;border-color:#14543B!important}
 [class*="st-key-lp_kembali_akun"] button{background:#FFFFFF!important;border:1.5px solid #1A6B47!important;color:#0F4A33!important;font-weight:700}
 [class*="st-key-lp_kembali_akun"] button p,[class*="st-key-lp_kembali_akun"] button span{color:#0F4A33!important}
+@media(max-width:640px){.lg img{width:78px!important}[class*="st-key-loginbox"] [data-testid="stForm"]{padding:.9rem .8rem .7rem!important}}
 </style>"""
+
+
+def tandai_tampilan(kunci):
+    """Penanda halaman yang sedang tampil. Skrip navigasi (tema.JS_SIDEBAR) membacanya: kalau berubah, halaman baru digulirkan ke paling atas
+    dan, di HP/tablet, sidebar ditutup. Hanya <span> tersembunyi; tidak memicu rerun."""
+    st.html(f'<span data-eco-view="{html.escape(str(kunci), quote=True)}" hidden></span>')
 
 
 def _ke(hal):
@@ -4820,7 +5003,8 @@ def _lp_update_html():
 
 
 def halaman_intro():
-    _lp_kepala([("Panduan", ":material/menu_book:", "panduan", "lp_panduan_atas", "secondary"), ("Masuk", ":material/login:", "akun", "lp_masuk_atas", "primary")])
+    tandai_tampilan("awal-intro")
+    _lp_kepala([])  # v2.4: header hanya identitas aplikasi; Masuk ke Aplikasi dan Baca Panduan ada di hero
     with st.container(key="lp_hero"):
         st.markdown(f'<span class="lp-daun lp-d1">{_SVG_DAUN}</span><span class="lp-daun lp-d2">{_SVG_DAUN}</span><span class="lp-daun lp-d3">{_SVG_DAUR}</span>'
                     '<div class="lp-hero-in"><div class="lp-hero-tx"><span class="lp-kicker">Bank Sampah Darling Berseri</span>'
@@ -4851,6 +5035,7 @@ def halaman_intro():
 
 
 def halaman_panduan_umum():
+    tandai_tampilan("awal-panduan")
     _lp_kepala([("Kembali", ":material/arrow_back:", "intro", "lp_kembali_pnd", "secondary"), ("Masuk ke Aplikasi", ":material/login:", "akun", "lp_masuk_pnd", "primary")])
     st.markdown('<div class="lp-title" role="heading" aria-level="1">Panduan Penggunaan</div>'
                 '<div class="lp-desc">Penjelasan singkat untuk pengunjung yang belum memiliki akun atau belum masuk. Panduan lengkap per menu tersedia setelah Anda masuk.</div>', unsafe_allow_html=True)
@@ -4867,7 +5052,8 @@ def halaman_panduan_umum():
 
 
 def halaman_pilih_akun():
-    _lp_kepala([("Kembali", ":material/arrow_back:", "intro", "lp_kembali_awal", "secondary"), ("Panduan", ":material/menu_book:", "panduan", "lp_panduan_akun", "tertiary")])
+    tandai_tampilan("awal-akun")
+    _lp_kepala([("Kembali", ":material/arrow_back:", "intro", "lp_kembali_awal", "secondary")])  # v2.4: tombol Panduan yang berulang dihapus
     st.markdown('<div class="lp-title" role="heading" aria-level="1">Masuk ke EcoLedger Darling</div>'
                 '<div class="lp-desc">Pilih jenis akun sesuai peran Anda. Setiap jenis akun masuk ke halaman login dan dashboard yang berbeda. '
                 'Akun dibuat oleh Pengurus Bank Sampah Darling Berseri; jika belum memiliki akun, silakan hubungi pengurus.</div>', unsafe_allow_html=True)
@@ -4879,6 +5065,7 @@ def halaman_pilih_akun():
 
 
 def halaman_login():
+    tandai_tampilan(f"awal-login-{S.get('login_role')}")
     st.markdown(_CSS_LOGIN, unsafe_allow_html=True)
     _, c, _ = st.columns([1, 1.7, 1])
     with c:
@@ -4913,8 +5100,9 @@ def halaman_awal():
 def _hash_pemantau_valid(h):
     try:
         algo, salt, hx = str(h).split("$")
-        bytes.fromhex(salt), bytes.fromhex(hx)
-        return algo == "scrypt" and len(salt) >= 16 and len(hx) >= 32
+        # PENTING: jangan jadikan ekspresi berdiri sendiri; fitur 'magic' Streamlit akan menampilkan nilainya (salt/hash) di layar.
+        _salt_ok, _hash_ok = bytes.fromhex(salt), bytes.fromhex(hx)
+        return algo == "scrypt" and len(_salt_ok) >= 8 and len(_hash_ok) >= 16
     except Exception:
         return False
 
@@ -4924,11 +5112,22 @@ def pemantau_status():
     h = _rahasia("PEMANTAU_PASSWORD_HASH")
     if h:
         return "ok" if _hash_pemantau_valid(h) else "hash_salah"
-    return "ok" if _rahasia("PEMANTAU_PASSWORD") else "belum"
+    return "belum"  # kata sandi teks biasa tidak diterima: hanya hash scrypt dari tools/buat_hash_pemantau.py
 
 
 def pemantau_terkonfigurasi():
     return pemantau_status() == "ok"
+
+
+def pemantau_diagnosa():
+    """Pemeriksaan konfigurasi akun Pemantau untuk ditampilkan saat belum aktif. -> daftar (nama kunci, lulus, keterangan).
+    Hanya menyatakan terbaca / belum; TIDAK PERNAH memuat nilai email, nama, kata sandi, maupun hash."""
+    h = _rahasia("PEMANTAU_PASSWORD_HASH")
+    e, n = _rahasia("PEMANTAU_EMAIL"), _rahasia("PEMANTAU_NAMA")
+    return [("PEMANTAU_EMAIL", bool(e), "terbaca dari Secrets" if e else "belum ada di Secrets (sementara memakai alamat bawaan aplikasi)"),
+            ("PEMANTAU_NAMA", bool(n), "terbaca dari Secrets" if n else "belum ada di Secrets (sementara memakai nama bawaan aplikasi)"),
+            ("PEMANTAU_PASSWORD_HASH", bool(h) and _hash_pemantau_valid(h),
+             "terbaca dan bentuknya valid" if h and _hash_pemantau_valid(h) else ("ada, tetapi bentuknya tidak valid (teks contoh atau terpotong)" if h else "belum ada di Secrets"))]
 
 
 def _petunjuk_pemantau(status):
@@ -4945,6 +5144,8 @@ def _petunjuk_pemantau(status):
             "Simpan, lalu *Reboot app*.\n\n"
             "**2b. Lokal:** buat berkas `.streamlit/secrets.toml` dengan isi yang sama (berkas ini tidak boleh diunggah ke GitHub), lalu jalankan `streamlit run app.py`.\n\n"
             "Kata sandi asli tidak disimpan di mana pun, dan hash tidak pernah ditampilkan di aplikasi.")
+    st.markdown("**Status konfigurasi di server ini** (hanya menyatakan terbaca atau belum; nilainya tidak ditampilkan):\n\n" +
+                "\n".join(f"- {'✅' if ok else '❌'} `{k}`: {ket}" for k, ok, ket in pemantau_diagnosa()))
 
 
 def pemantau_user():
@@ -4953,10 +5154,7 @@ def pemantau_user():
 
 def cek_sandi_pemantau(pw):
     h = _rahasia("PEMANTAU_PASSWORD_HASH")
-    if h:
-        return cek_pw(pw, h)
-    polos = _rahasia("PEMANTAU_PASSWORD") or ""
-    return bool(polos) and hmac.compare_digest(hashlib.sha256(pw.encode()).digest(), hashlib.sha256(polos.encode()).digest())
+    return bool(h) and _hash_pemantau_valid(h) and bool(cek_pw(pw, h))
 
 
 def coba_login_pemantau(email, pw):
@@ -5301,6 +5499,11 @@ def tampil_lihat(peran):
     def _fmt(e):
         u = next(x for x in daftar if x["email"] == e)
         return _kartu_pilih(u) + (f" · {izin.level_pengurus(u)}" if peran == "Pengurus" else "")
+    if peran != "Nasabah":  # Nasabah: cukup kotak pilih yang bisa dicari (nama + nomor), supaya nama Nasabah lain tidak ikut terpampang di layar
+        with st.expander(f"Daftar akun {peran} terdaftar ({len(daftar)})", expanded=False):
+            kol = ["Nama"] + (["Level"] if peran == "Pengurus" else []) + ["Status", "Terakhir masuk"]
+            baris = [[html.escape(u["nama"])] + ([izin.level_pengurus(u)] if peran == "Pengurus" else []) + ["Aktif" if u.get("aktif") else "Nonaktif", wkt(u["terakhir_masuk"]) if u.get("terakhir_masuk") else "-"] for u in daftar]
+            st.markdown("| " + " | ".join(kol) + " |\n|" + "---|" * len(kol) + "\n" + "\n".join("| " + " | ".join(b) + " |" for b in baris))
     pilih = st.selectbox(f"Pilih akun {peran}" + (" (ketik nama atau nomor untuk mencari)" if peran == "Nasabah" else ""), [u["email"] for u in daftar], key=f"lihat_pilih_{peran}", format_func=_fmt)
     if peran == "Pengurus" and SAMA_RATA:
         st.caption("Mode hak akses saat ini: sama rata, jadi semua akun Pengurus memiliki menu yang sama. Level Operasional/Keuangan baru membatasi menu jika HAK_AKSES_PENGURUS diatur ke \"bertingkat\".")
@@ -5317,6 +5520,7 @@ def tampil_lihat(peran):
                 S[kunci] = "Beranda"
             st.radio(f"Menu {peran}", list(menu), key=kunci, format_func=lambda k: f":material/{menu[k][0]}: {k}" + badge_notif(k), label_visibility="collapsed", width="stretch")
         S.page = S[kunci]
+        tandai_tampilan(f"lihat-{peran}-{target}-{S.page}")  # ganti akun atau halaman = mulai dari atas
         st.markdown(f'<div class="ro ro-bar"><b>TAMPILAN BACA-SAJA</b><span>Anda melihat tampilan {peran} atas nama {html.escape(CU["nama"])}. Tombol aksi dinonaktifkan dan tidak ada perubahan yang disimpan.</span></div>', unsafe_allow_html=True)
         S["_baca_saja"] = True
         try:
@@ -5359,6 +5563,7 @@ def jalankan_pemantau():
         if pilih in LIHAT:
             tampil_lihat(LIHAT[pilih][1])
         else:
+            tandai_tampilan(f"pemantau-{pilih}")
             S.pop("_pm_terakhir", None)
             PEMANTAU[pilih][1]()
     except Exception as ex:
@@ -5388,6 +5593,7 @@ if not CU:
     halaman_awal()  # Intro -> Pilih jenis akun -> formulir login
     st.stop()
 if CU.get("wajib_ganti"):
+    tandai_tampilan("ganti-pin")
     st.caption("EcoLedger Darling · Bank Sampah Darling Berseri")
     st.title("Ganti PIN sementara")
     st.write(f"Halo, {CU['nama']}. PIN-mu masih sementara dari pengurus. Buat PIN baru (6 angka) untuk melanjutkan.")
@@ -5479,6 +5685,7 @@ if CU["peran"] is None:
     st.error("Akunmu belum terdaftar. Hubungi pengurus bank sampah.")
 else:
     halaman = PAGES[CU["peran"]]
+    tandai_tampilan(f"{CU['peran']}-{S.page}")  # skrip navigasi: halaman baru selalu mulai dari atas
     bar_atas()
     if ST.get("gagal_simpan"):
         st.warning("Perubahan terakhir belum berhasil disimpan ke database (koneksi bermasalah). Jangan menutup aplikasi dulu; sistem mencoba menyimpan lagi pada setiap aksi. Jika berlanjut, hubungi tim pembuat.")

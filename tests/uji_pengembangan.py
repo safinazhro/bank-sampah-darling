@@ -6,7 +6,9 @@ os.chdir(ROOT); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, 
 os.environ["ECOLEDGER_DEBUG"] = "1"
 os.environ["HAK_AKSES_PENGURUS"] = "bertingkat"  # uji ini memeriksa level Pengurus; bawaan produksi adalah sama rata
 DB = os.path.join(tempfile.mkdtemp(), "p.db"); os.environ["BANKSAMPAH_DB"] = DB
-os.environ["PEMANTAU_PASSWORD"] = "Sandi-Uji-Pemantau-1"
+import hashlib as _h
+_salt = bytes.fromhex("a1b2c3d4e5f60718293a4b5c6d7e8f90")
+os.environ["PEMANTAU_PASSWORD_HASH"] = "scrypt$" + _salt.hex() + "$" + _h.scrypt("Sandi-Uji-Pemantau-1".encode(), salt=_salt, n=2**14, r=8, p=1).hex()
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 from _modul import impor, izin
