@@ -8,7 +8,11 @@
 
 Proyek mata kuliah **Sains Data Industri**, Program Studi Sains Data,
 Institut Teknologi Sains Bandung (ITSB), Semester 3 (Ganjil 2026/2027).
+<<<<<<< HEAD
 Disusun oleh **Kelompok 11**. Versi aplikasi: **2.4**.
+=======
+Disusun oleh **Kelompok 11**. 
+>>>>>>> 07a713e4f96c0b4493a1574335f0d91f1816928b
 
 ## Tautan dan Berkas
 | No | Keterangan | Lokasi |
@@ -187,6 +191,7 @@ ditampilkan ke pengujian. Jangan dipakai di server produksi.
   oleh Pengurus melalui aplikasi (Data Pengguna atau Import Data Nasabah) agar data pribadi nasabah terlindungi.
 - Akun Pemantau hanya dapat melihat. Tampilan Pengurus, Nasabah, dan Pengepul di akun itu memakai
   salinan data, sehingga pemantauan tidak mengubah transaksi, saldo, maupun data pengguna.
+<<<<<<< HEAD
 
 ## Akun Pemantau (tim pembuat) dan cara mengaktifkannya
 Akun Pemantau **hanya-baca** dan terpisah dari akun Pengurus. Ia tidak memakai tabel akun, melainkan Secrets, dan hanya menerima **hash** kata sandi
@@ -216,3 +221,5 @@ tampilan Pengurus/Nasabah/Pengepul, aplikasi memakai **salinan** data, tombol ak
 ## Pengujian
 `python tests/uji_<nama>.py` untuk tiap berkas di `tests/` (memakai SQLite sementara). Berkas baru: `tests/uji_v24.py`.
 
+=======
+>>>>>>> 07a713e4f96c0b4493a1574335f0d91f1816928b
